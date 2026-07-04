@@ -58,6 +58,7 @@ $steps = [
     'locations'         => 'step_locations', // F2-3: zóny → země (enforce exact set)
     'carriers'          => 'step_carriers', // F2-4: PS dopravci → cron download → přiřazení
     'products'          => 'step_products', // F2-5: seed produktů (+ adult)
+    'customer'          => 'step_customer', // F2-6: registrovaný zákazník pro FE + dodací adresy
 ];
 
 $failed = 0;
@@ -449,6 +450,83 @@ function step_products(object $ctx): void
     }
 
     restore_error_handler();
+}
+
+/**
+ * F2-6 — registrovaný zákazník pro FE testy + jeho dodací adresy.
+ * Zákazník: upsert dle e-mailu (idempotentní), heslo přes PS Hashing službu (FE login funguje).
+ * Adresy: enforce exact set — smaž existující adresy zákazníka, vytvoř deklarované.
+ * Vše přes Customer/Address ObjectModely (veřejné PS API), ne raw SQL.
+ */
+function step_customer(object $ctx): void
+{
+    $cfg = $ctx->profile['customer'] ?? [];
+    if (!$cfg || empty($cfg['email'])) {
+        echo "    customer: profil prázdný, přeskočeno\n";
+        return;
+    }
+
+    $email     = (string) $cfg['email'];
+    $firstname = (string) ($cfg['firstname'] ?? 'Test');
+    $lastname  = (string) ($cfg['lastname'] ?? 'Zákazník');
+    $password  = (string) ($cfg['password'] ?? '');
+    $addresses = $cfg['addresses'] ?? [];
+
+    if ($ctx->dryRun) {
+        echo "    + zákazník $email ($firstname $lastname), adres: " . count($addresses) . "\n";
+        foreach ($addresses as $a) {
+            echo "      adresa '{$a['alias']}' → " . strtoupper((string) $a['country']) . " ({$a['city']})\n";
+        }
+        return;
+    }
+
+    // 1. Upsert zákazníka dle e-mailu (idempotentní; getByEmail je instanční, vrací $this nebo false)
+    $found    = (new \Customer())->getByEmail($email);
+    $isUpdate = ($found instanceof \Customer && $found->id);
+    $customer = $isUpdate ? $found : new \Customer();
+    $customer->email     = $email;
+    $customer->firstname = $firstname;
+    $customer->lastname  = $lastname;
+    $customer->active    = 1;
+    if ($password !== '') {
+        $crypto = \PrestaShop\PrestaShop\Adapter\ServiceLocator::get('\\PrestaShop\\PrestaShop\\Core\\Crypto\\Hashing');
+        $customer->passwd = $crypto->hash($password);
+    }
+    $customer->save();
+    echo "    zákazník: $email (#{$customer->id}, " . ($isUpdate ? 'aktualizován' : 'vytvořen') . ")\n";
+
+    // 2. Adresy — enforce exact set (smaž existující adresy zákazníka, vytvoř deklarované)
+    $idLang = (int) \Configuration::get('PS_LANG_DEFAULT');
+    $old    = $customer->getAddresses($idLang);
+    foreach ($old as $row) {
+        (new \Address((int) $row['id_address']))->delete();
+    }
+    if ($old) {
+        echo "    smazáno existujících adres: " . count($old) . "\n";
+    }
+
+    foreach ($addresses as $a) {
+        $iso = strtoupper((string) $a['country']);
+        $cid = (int) \Country::getByIso($iso);
+        if (!$cid) {
+            echo "    ⚠ adresa '{$a['alias']}': země $iso neexistuje — přeskakuji\n";
+            continue;
+        }
+        $addr              = new \Address();
+        $addr->id_customer = (int) $customer->id;
+        $addr->id_country  = $cid;
+        $addr->alias       = (string) ($a['alias'] ?? $iso);
+        $addr->firstname   = (string) ($a['firstname'] ?? $firstname);
+        $addr->lastname    = (string) ($a['lastname'] ?? $lastname);
+        $addr->address1    = (string) $a['address1'];
+        $addr->city        = (string) $a['city'];
+        $addr->postcode    = (string) ($a['postcode'] ?? '');
+        if (!empty($a['phone'])) {
+            $addr->phone = (string) $a['phone'];
+        }
+        $addr->add();
+        echo "    adresa: '{$addr->alias}' → $iso ({$addr->city}, PSČ {$addr->postcode})\n";
+    }
 }
 
 /* ============================ helpers ====================================== */

@@ -38,3 +38,15 @@ products:
   - { name: "Test těžký", price: 1990, weight: 8 }
   - { name: "Test bez váhy", price: 590 }
   - { name: "Test dospělý", price: 1290, weight: 2, adult: true }
+
+# Registrovaný zákazník pro FE testy (login na frontendu) + jeho dodací adresy.
+# Idempotentní dle e-mailu (upsert jména/hesla); adresy = enforce exact set
+# (smaže existující adresy zákazníka, vytvoří jen tyhle). Heslo se hashuje PS Hashing službou.
+customer:
+  email: "fe-test@example.com"
+  password: "packeta123"
+  firstname: "Milan"
+  lastname: "Zásilka"
+  addresses:
+    - { alias: "Domů CZ", address1: "Václavské náměstí 1", city: "Praha", postcode: "110 00", country: CZ, phone: "+420123456789" }
+    - { alias: "Domů SK", address1: "Hlavná 1", city: "Bratislava", postcode: "811 01", country: SK, phone: "+421900123456" }
