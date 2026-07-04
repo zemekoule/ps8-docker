@@ -405,6 +405,9 @@ function step_products(object $ctx): void
     }
     $idLang  = (int) \Configuration::get('PS_LANG_DEFAULT');
     $homeCat = (int) \Configuration::get('PS_HOME_CATEGORY');
+    // Name/link_rewrite must be filled for every installed language, otherwise ordering under a
+    // non-default language fails with "product name is empty".
+    $langIds = array_map(static fn($l) => (int) $l['id_lang'], \Language::getLanguages(false));
 
     // Potlač jen známý neškodný CLI warning (Product.php čte $context->controller->controller_type,
     // controller je v CLI null). Ostatní chyby projdou normálně.
@@ -430,9 +433,10 @@ function step_products(object $ctx): void
             echo "    + $name (cena {$prod['price']}, váha " . ($weight ?? '—') . ", adult " . (!empty($prod['adult']) ? 'ano' : 'ne') . ")\n";
             continue;
         }
+        $slug                  = \Tools::str2url($name);
         $p                     = new \Product();
-        $p->name               = [$idLang => $name];
-        $p->link_rewrite       = [$idLang => \Tools::str2url($name)];
+        $p->name               = array_fill_keys($langIds, $name);
+        $p->link_rewrite       = array_fill_keys($langIds, $slug);
         $p->price              = (float) $prod['price'];
         $p->id_category_default = $homeCat;
         $p->active             = 1;
