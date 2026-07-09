@@ -109,6 +109,45 @@ export async function resetFixture(orderId: number): Promise<void> {
   });
 }
 
+export interface OrderContact {
+  id_address: number;
+  id_customer: number;
+  id_country: number;
+  phone: string;
+  phone_mobile: string;
+  email: string;
+}
+
+/** Kontakt objednávky (delivery adresa + zákazník) — pro dočasnou mutaci v negativních testech + obnovu. */
+export async function getOrderContact(orderId: number): Promise<OrderContact> {
+  return withConnection(async (conn) => {
+    const [rows] = await conn.query<mysql.RowDataPacket[]>(
+      `SELECT a.id_address, o.id_customer, a.id_country, a.phone, a.phone_mobile, c.email
+       FROM ps_orders o
+       JOIN ps_address a ON a.id_address = o.id_address_delivery
+       JOIN ps_customer c ON c.id_customer = o.id_customer
+       WHERE o.id_order = ?`,
+      [orderId],
+    );
+    return rows[0] as OrderContact;
+  });
+}
+
+/** Dočasně nastaví zemi delivery adresy (A2 gate na zemi). Obnov přes původní hodnotu z getOrderContact. */
+export async function setAddressCountry(addressId: number, countryId: number): Promise<void> {
+  await withConnection((conn) => conn.execute('UPDATE ps_address SET id_country = ? WHERE id_address = ?', [countryId, addressId]));
+}
+
+/** Dočasně nastaví telefony delivery adresy (E2 chybí telefon). */
+export async function setAddressPhones(addressId: number, phone: string, phoneMobile: string): Promise<void> {
+  await withConnection((conn) => conn.execute('UPDATE ps_address SET phone = ?, phone_mobile = ? WHERE id_address = ?', [phone, phoneMobile, addressId]));
+}
+
+/** Dočasně nastaví e-mail zákazníka (E1 chybí e-mail). */
+export async function setCustomerEmail(customerId: number, email: string): Promise<void> {
+  await withConnection((conn) => conn.execute('UPDATE ps_customer SET email = ? WHERE id_customer = ?', [email, customerId]));
+}
+
 /** Nejvyšší id_order — marker pro detekci nově vytvořené objednávky v e2e běhu. */
 export async function getMaxOrderId(): Promise<number> {
   return withConnection(async (conn) => {
