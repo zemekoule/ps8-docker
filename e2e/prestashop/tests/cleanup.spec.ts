@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { config } from '../helpers/env';
 import { getPacketeryOrder, getLatestLog } from '../helpers/db';
+import { OrderDetailPage } from '../pages/OrderDetailPage';
 
 /**
  * Záchranný cleanup: zruší zásilku, která zůstala podaná na fixture objednávce
  * (např. když hlavní test spadl mezi submit a cancel). Spouštět ručně:
- *   npx playwright test cleanup --project=chromium
+ *   make e2e ARGS="cleanup"
  */
 const orderId = config.fixtureOrderId;
 
@@ -13,13 +14,10 @@ test('zrušit zbylou podanou zásilku na fixture', async ({ page }) => {
   const row = await getPacketeryOrder(orderId);
   test.skip(!row?.tracking_number, 'Fixture nemá podanou zásilku — nic k úklidu.');
 
-  page.on('dialog', (dialog) => dialog.accept());
-  await page.goto(`/${config.adminFolder}/index.php/sell/orders/${orderId}/view`);
-  const tokenConfirm = page.locator(`a[href*="/sell/orders/${orderId}/view?_token="]`);
-  if (await tokenConfirm.count()) {
-    await tokenConfirm.first().click();
-  }
-  await page.locator('#process_cancel_packet').click();
+  const detail = new OrderDetailPage(page);
+  detail.acceptDialogs();
+  await detail.goto(orderId);
+  await detail.cancelPacket();
 
   await expect
     .poll(async () => (await getPacketeryOrder(orderId))?.tracking_number, { timeout: 20_000 })

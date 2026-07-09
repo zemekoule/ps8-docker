@@ -10,10 +10,12 @@ setup('admin login', async ({ page }) => {
 
   await page.fill('#email', config.adminEmail);
   await page.fill('#passwd', config.adminPassword);
-  await page.click('button[name="submitLogin"]');
+  // PS 9 login button = #submit_login (PS ≤8 mělo name="submitLogin").
+  await page.click('#submit_login');
 
   // Po loginu PS přesměruje na dashboard — to je důkaz úspěšného přihlášení.
-  await expect(page).toHaveURL(/controller=AdminDashboard/, { timeout: 30_000 });
+  // PS 9 = Symfony route /index.php/... (legacy controller=AdminDashboard v PS ≤8).
+  await expect(page).toHaveURL(/AdminDashboard|index\.php\/(default|dashboard)/, { timeout: 30_000 });
 
   await page.context().storageState({ path: authFile });
 });

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { config } from '../helpers/env';
 import { resetFixture, getPacketeryOrder, getLatestLog } from '../helpers/db';
-import { gotoOrderView, ensurePacketCancelled } from '../helpers/flow';
+import { OrderDetailPage } from '../pages/OrderDetailPage';
 
 /**
  * E2E: podání a zrušení zásilky (Packeta widget v detailu objednávky).
@@ -9,10 +9,9 @@ import { gotoOrderView, ensurePacketCancelled } from '../helpers/flow';
  * Flow dokumentace (co/proč/edge cases):
  *   modules/prestashop/packetery/.notes/e2e/feature-catalog/packeta-prestashop/packet-submit-flow.md
  *
- * POZOR: volá PRODUKČNÍ Packeta API — Post parcel vytvoří REÁLNOU zásilku,
- * Cancel ji reálně zruší. Test je submit+cancel v jednom běhu; navíc afterEach
- * (ensurePacketCancelled) zruší zásilku i kdyby test spadl mezi submit a cancel.
- * Fixture = objednávka #7 (carrier 18, výdejní místa).
+ * POZOR: volá stage Packeta API — Post parcel vytvoří REÁLNOU zásilku, Cancel ji reálně zruší.
+ * Test je submit+cancel v jednom běhu; navíc afterEach (ensurePacketCancelled) zruší zásilku
+ * i kdyby test spadl mezi submit a cancel. Fixture = objednávka #7 (výdejní místa).
  */
 
 const orderId = config.fixtureOrderId;
@@ -23,31 +22,23 @@ test.beforeEach(async () => {
 
 test.afterEach(async ({ browser }) => {
   // 1) zruš reálnou zásilku, pokud zůstala podaná; 2) vyčisti lokální DB stav.
-  await ensurePacketCancelled(browser, orderId);
+  await OrderDetailPage.ensurePacketCancelled(browser, orderId);
   await resetFixture(orderId);
 });
 
 test('podání a zrušení zásilky', async ({ page }) => {
-  // JS confirm() na Post parcel i Cancel → bez accept by Playwright dialog dismissnul.
-  page.on('dialog', (dialog) => dialog.accept());
+  const detail = new OrderDetailPage(page);
+  detail.acceptDialogs();
 
   // 1. Detail objednávky
-  await gotoOrderView(page, orderId);
-  await expect(page.locator('#process_post_parcel')).toBeVisible();
+  await detail.goto(orderId);
+  await detail.expectSubmitVisible();
 
-  // 2. Rozměry vyplnit jen u carrierů, co je vyžadují ($carrierRequiresSize).
-  //    Fixture #7 (výdejní místa) je nevyžaduje → krok se přeskočí.
-  const lengthInput = page.locator('input[name="length"]');
-  if (await lengthInput.count()) {
-    await lengthInput.fill('20');
-    await page.fill('input[name="width"]', '15');
-    await page.fill('input[name="height"]', '10');
-    await page.locator('button[name="order_update"]').click();
-    await expect(page.locator('input[name="length"]')).toHaveValue('20');
-  }
+  // 2. Rozměry jen u carrierů, co je vyžadují (fixture #7 = výdejní místa → přeskočí se).
+  await detail.fillDimensionsIfRequired();
 
   // 3. Post parcel → reálný createPacket
-  await page.locator('#process_post_parcel').click();
+  await detail.submitPacket();
 
   // 4. Assert submit — DB tracking_number vyplněn + log packet-sending success
   await expect
@@ -55,12 +46,11 @@ test('podání a zrušení zásilky', async ({ page }) => {
     .toBeTruthy();
   expect((await getLatestLog(orderId, 'packet-sending'))?.status).toBe('success');
 
-  // 5. Assert DOM — success alert se zobrazí.
-  //    `:not(#ajax_confirmation)` vyloučí prázdný PS placeholder se stejnou třídou.
-  await expect(page.locator('.alert-success:not(#ajax_confirmation)')).toBeVisible();
+  // 5. Assert DOM — success alert
+  await detail.expectSuccessAlert();
 
   // 6. Cancel packet → reálný cancelPacket (cleanup)
-  await page.locator('#process_cancel_packet').click();
+  await detail.cancelPacket();
 
   // 7. Assert cancel — DB tracking_number zpět NULL + log packet-cancelling success
   await expect
