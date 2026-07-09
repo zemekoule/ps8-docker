@@ -37,6 +37,18 @@ export class OrderGridPage extends BasePage {
     return (await this.cancelReturnLink(orderId).count()) > 0;
   }
 
+  /**
+   * Přímé vyvolání akce URL (obchází skrytou ikonu i JS confirm) — pro test server-side gate (AC5).
+   * Znovupoužije token z aktuální grid URL, jen přepíše id_order + action.
+   */
+  async forgeAction(orderId: number, action: 'createClaim' | 'cancelClaim'): Promise<void> {
+    const url = new URL(this.page.url());
+    url.searchParams.set('id_order', String(orderId));
+    url.searchParams.set('action', action);
+    await this.page.goto(url.toString());
+    await this.page.waitForURL(/controller=PacketeryOrderGrid/, { timeout: 20_000 });
+  }
+
   async createReturn(orderId: number): Promise<void> {
     this.acceptDialogs();
     await this.createReturnLink(orderId).first().click();

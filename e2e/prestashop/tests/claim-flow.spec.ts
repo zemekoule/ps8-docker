@@ -1,8 +1,7 @@
-import { test, expect, Browser } from '@playwright/test';
-import { getMaxOrderId, getPacketeryOrder, getLatestLog, injectDeliveredStatus, clearPacketStatus } from '../helpers/db';
+import { test, expect } from '@playwright/test';
+import { getPacketeryOrder, getLatestLog, injectDeliveredStatus, clearPacketStatus } from '../helpers/db';
 import { authFile } from '../helpers/env';
-import { CheckoutPage } from '../pages/CheckoutPage';
-import { OrderConfirmationPage } from '../pages/OrderConfirmationPage';
+import { createPickupOrder } from '../helpers/checkout';
 import { OrderDetailPage } from '../pages/OrderDetailPage';
 import { OrderGridPage } from '../pages/OrderGridPage';
 
@@ -15,33 +14,6 @@ import { OrderGridPage } from '../pages/OrderGridPage';
  * POZOR: volá stage Packeta API — submit vytvoří reálnou zásilku, create/cancel return reálnou vratku.
  * Objednávku po testu NEmažeme (dohoda); cleanup jen zruší reálnou vratku + zásilku ve stage.
  */
-
-// geolokace CZ pro widget mapu ve frontend contextu
-const FRONTEND_CTX = { storageState: { cookies: [], origins: [] }, locale: 'cs-CZ', permissions: ['geolocation'] as const, geolocation: { latitude: 50.0755, longitude: 14.4378 } };
-
-/** Vytvoří objednávku přes reálný frontend checkout (CZ výdejní místo), vrátí id_order. */
-async function createPickupOrder(browser: Browser): Promise<number> {
-  const context = await browser.newContext(FRONTEND_CTX);
-  try {
-    const page = await context.newPage();
-    const checkout = new CheckoutPage(page);
-    const confirmation = new OrderConfirmationPage(page);
-    const before = await getMaxOrderId();
-    await checkout.login();
-    await checkout.addProductToCart();
-    await checkout.gotoCheckout();
-    await checkout.continueToDelivery();
-    await checkout.selectPickupAndChooseBranch();
-    await checkout.continueToPayment();
-    await checkout.placeOrder();
-    await confirmation.verifyPlaced();
-    const orderId = await getMaxOrderId();
-    expect(orderId, 'vznikla nová objednávka').toBeGreaterThan(before);
-    return orderId;
-  } finally {
-    await context.close();
-  }
-}
 
 let orderId: number | null = null;
 
