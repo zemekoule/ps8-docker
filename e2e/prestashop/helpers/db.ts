@@ -51,6 +51,25 @@ export async function injectDeliveredStatus(orderId: number, trackingNumber: str
 }
 
 /**
+ * Nastaví objednávce dummy podanou zásilku + existující vratku (bez volání API) — pro
+ * viditelnost/search testy (A4, H). Storno takové vratky přes API nedělat (fake claim) —
+ * v cleanupu čistit přes resetFixture (DB).
+ */
+export async function setClaimFixture(
+  orderId: number,
+  trackingNumber: string,
+  claimId: string,
+  claimPassword: string,
+): Promise<void> {
+  await withConnection(async (conn) => {
+    await conn.execute(
+      'UPDATE ps_packetery_order SET tracking_number = ?, exported = 1, claim_id = ?, claim_password = ? WHERE id_order = ?',
+      [trackingNumber, claimId, claimPassword, orderId],
+    );
+  });
+}
+
+/**
  * Smaže naseedované packet statusy objednávky. V cleanupu nutné před UI storno zásilky —
  * dokud je poslední status Delivered, modul u zásilky NEzobrazí tlačítko Cancel packet.
  */
@@ -69,7 +88,7 @@ export async function clearPacketStatus(orderId: number): Promise<void> {
 export async function resetFixture(orderId: number): Promise<void> {
   await withConnection(async (conn) => {
     await conn.execute(
-      'UPDATE ps_packetery_order SET tracking_number = NULL, exported = 0, consign_password = NULL, consign_password_processed = NULL WHERE id_order = ?',
+      'UPDATE ps_packetery_order SET tracking_number = NULL, exported = 0, consign_password = NULL, consign_password_processed = NULL, claim_id = NULL, claim_password = NULL WHERE id_order = ?',
       [orderId],
     );
   });

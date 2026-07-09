@@ -37,6 +37,11 @@ export class OrderGridPage extends BasePage {
     return (await this.cancelReturnLink(orderId).count()) > 0;
   }
 
+  /** Je řádek objednávky v aktuálním výpisu gridu? (podle odkazu s id_order) */
+  async isOrderRowVisible(orderId: number): Promise<boolean> {
+    return (await this.page.locator(`a[href*="id_order=${orderId}"]`).count()) > 0;
+  }
+
   /**
    * Přímé vyvolání akce URL (obchází skrytou ikonu i JS confirm) — pro test server-side gate (AC5).
    * Znovupoužije token z aktuální grid URL, jen přepíše id_order + action.
