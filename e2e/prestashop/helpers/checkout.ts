@@ -12,11 +12,12 @@ export const FRONTEND_CTX = {
 };
 
 /**
- * Vytvoří čerstvou objednávku přes reálný frontend checkout (CZ výdejní místo), vrátí id_order.
- * Objednávka je pickup (is_ad=0), NEpodaná (bez tracking/Delivered) — způsobilost k vratce
- * si dodá volající (submit + inject Delivered), nebo ji nechá ne-eligible pro gate testy.
+ * Vytvoří čerstvou objednávku přes reálný frontend checkout, vrátí id_order.
+ * Objednávka je NEpodaná (bez tracking/Delivered) — způsobilost k vratce si dodá volající
+ * (submit/markSubmitted + inject Delivered), nebo ji nechá ne-eligible pro gate testy.
+ * `selectDelivery` volí typ dopravy (pickup přes widget / HD bez widgetu).
  */
-export async function createPickupOrder(browser: Browser): Promise<number> {
+async function createOrder(browser: Browser, selectDelivery: (c: CheckoutPage) => Promise<void>): Promise<number> {
   const context = await browser.newContext(FRONTEND_CTX);
   try {
     const page = await context.newPage();
@@ -27,7 +28,7 @@ export async function createPickupOrder(browser: Browser): Promise<number> {
     await checkout.addProductToCart();
     await checkout.gotoCheckout();
     await checkout.continueToDelivery();
-    await checkout.selectPickupAndChooseBranch();
+    await selectDelivery(checkout);
     await checkout.continueToPayment();
     await checkout.placeOrder();
     await confirmation.verifyPlaced();
@@ -37,4 +38,14 @@ export async function createPickupOrder(browser: Browser): Promise<number> {
   } finally {
     await context.close();
   }
+}
+
+/** Čerstvá objednávka s Packeta výdejním místem (pickup, is_ad=0). */
+export function createPickupOrder(browser: Browser): Promise<number> {
+  return createOrder(browser, (c) => c.selectPickupAndChooseBranch());
+}
+
+/** Čerstvá objednávka s Packeta doručením domů (HD, is_ad=1). */
+export function createHomeDeliveryOrder(browser: Browser): Promise<number> {
+  return createOrder(browser, (c) => c.selectHomeDelivery());
 }

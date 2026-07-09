@@ -15,6 +15,7 @@ export interface PacketeryOrderRow {
   id_order: number;
   id_carrier: number;
   id_branch: number | null;
+  is_ad: number;
   tracking_number: string | null;
   consign_password: string | null;
   consign_password_processed: string | null;
@@ -29,7 +30,7 @@ export interface PacketeryOrderRow {
 export async function getPacketeryOrder(orderId: number): Promise<PacketeryOrderRow | null> {
   return withConnection(async (conn) => {
     const [rows] = await conn.query<mysql.RowDataPacket[]>(
-      'SELECT id_order, id_carrier, id_branch, tracking_number, consign_password, consign_password_processed, length, width, height, claim_id, claim_password FROM ps_packetery_order WHERE id_order = ?',
+      'SELECT id_order, id_carrier, id_branch, is_ad, tracking_number, consign_password, consign_password_processed, length, width, height, claim_id, claim_password FROM ps_packetery_order WHERE id_order = ?',
       [orderId],
     );
     return (rows[0] as PacketeryOrderRow) ?? null;
@@ -46,6 +47,20 @@ export async function injectDeliveredStatus(orderId: number, trackingNumber: str
       `INSERT INTO ps_packetery_packet_status (id_order, packet_id, event_datetime, status_code, status_text)
        VALUES (?, ?, NOW(), 7, 'Delivered')`,
       [orderId, trackingNumber],
+    );
+  });
+}
+
+/**
+ * Označí objednávku jako podanou (dummy tracking_number + exported=1), bez vratky.
+ * Pro create-return eligibilitu bez reálného stage submitu (gate kontroluje jen přítomnost
+ * tracking + Delivered, ne pravost čísla).
+ */
+export async function markSubmitted(orderId: number, trackingNumber: string): Promise<void> {
+  await withConnection(async (conn) => {
+    await conn.execute(
+      'UPDATE ps_packetery_order SET tracking_number = ?, exported = 1 WHERE id_order = ?',
+      [trackingNumber, orderId],
     );
   });
 }

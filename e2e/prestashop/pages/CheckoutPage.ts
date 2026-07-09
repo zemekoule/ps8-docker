@@ -54,6 +54,13 @@ export class CheckoutPage extends BasePage {
     await widget.pickFirstAvailableBranch();
   }
 
+  /** Vybere Packeta doručení domů (HD). Carrier má address_validation=none → bez widgetu. */
+  async selectHomeDelivery(): Promise<void> {
+    await this.page.getByRole('radio', { name: checkoutData.carriers.homeDeliveryName }).check();
+    // změna delivery option → AJAX (PS nastaví carrier na cart); počkat, než se usadí
+    await this.page.waitForLoadState('networkidle');
+  }
+
   /** Krok Doprava → Platba. */
   async continueToPayment(): Promise<void> {
     await this.page.getByRole('button', { name: /Pokračovat na způsob platby/i }).click();
