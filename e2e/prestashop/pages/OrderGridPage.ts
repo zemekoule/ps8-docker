@@ -66,6 +66,23 @@ export class OrderGridPage extends BasePage {
     await this.page.waitForURL(/controller=PacketeryOrderGrid/, { timeout: 20_000 });
   }
 
+  /**
+   * Klikne row-akci, **zamítne** JS confirm() dialog a vrátí jeho text. Akce se NEprovede
+   * (back.js: dismiss → preventDefault). Pro test potvrzovacích dialogů (AC4 / B1, B2).
+   * NEregistrovat acceptDialogs na téže page.
+   */
+  async dismissActionDialog(orderId: number, action: 'createClaim' | 'cancelClaim'): Promise<string> {
+    const link = action === 'createClaim' ? this.createReturnLink(orderId) : this.cancelReturnLink(orderId);
+    let message = '';
+    this.page.once('dialog', (dialog) => {
+      message = dialog.message();
+      void dialog.dismiss();
+    });
+    await link.first().click();
+    await expect.poll(() => message, { timeout: 5_000 }).not.toBe('');
+    return message;
+  }
+
   /** Ověří flash hlášku (info/success/danger) obsahující daný text. */
   async expectFlashContains(text: string | RegExp): Promise<void> {
     await expect(this.page.locator('.alert', { hasText: text }).first()).toBeVisible();
