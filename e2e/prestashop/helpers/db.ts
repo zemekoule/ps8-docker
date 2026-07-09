@@ -2,7 +2,7 @@ import mysql from 'mysql2/promise';
 import { config } from './env';
 
 /** Jednorázové připojení k DB dev stacku, spustí callback, zavře. */
-async function withConnection<T>(fn: (conn: mysql.Connection) => Promise<T>): Promise<T> {
+export async function withConnection<T>(fn: (conn: mysql.Connection) => Promise<T>): Promise<T> {
   const conn = await mysql.createConnection(config.db);
   try {
     return await fn(conn);
@@ -21,13 +21,15 @@ export interface PacketeryOrderRow {
   length: number | null;
   width: number | null;
   height: number | null;
+  claim_id: string | null;
+  claim_password: string | null;
 }
 
 /** Vrátí řádek ps_packetery_order pro objednávku, nebo null. */
 export async function getPacketeryOrder(orderId: number): Promise<PacketeryOrderRow | null> {
   return withConnection(async (conn) => {
     const [rows] = await conn.query<mysql.RowDataPacket[]>(
-      'SELECT id_order, id_carrier, id_branch, tracking_number, consign_password, consign_password_processed, length, width, height FROM ps_packetery_order WHERE id_order = ?',
+      'SELECT id_order, id_carrier, id_branch, tracking_number, consign_password, consign_password_processed, length, width, height, claim_id, claim_password FROM ps_packetery_order WHERE id_order = ?',
       [orderId],
     );
     return (rows[0] as PacketeryOrderRow) ?? null;
@@ -35,15 +37,49 @@ export async function getPacketeryOrder(orderId: number): Promise<PacketeryOrder
 }
 
 /**
- * Vrátí fixture do clean stavu (tracking + consign password NULL).
+ * Naseeduje poslední packet status = Delivered(7) pro objednávku (packet_id = tracking_number).
+ * Nutné pro create-return eligibilitu — reálný Delivered ze stage API na čerstvé zásilce nedostaneme.
+ */
+export async function injectDeliveredStatus(orderId: number, trackingNumber: string): Promise<void> {
+  await withConnection(async (conn) => {
+    await conn.execute(
+      `INSERT INTO ps_packetery_packet_status (id_order, packet_id, event_datetime, status_code, status_text)
+       VALUES (?, ?, NOW(), 7, 'Delivered')`,
+      [orderId, trackingNumber],
+    );
+  });
+}
+
+/**
+ * Smaže naseedované packet statusy objednávky. V cleanupu nutné před UI storno zásilky —
+ * dokud je poslední status Delivered, modul u zásilky NEzobrazí tlačítko Cancel packet.
+ */
+export async function clearPacketStatus(orderId: number): Promise<void> {
+  await withConnection(async (conn) => {
+    await conn.execute('DELETE FROM ps_packetery_packet_status WHERE id_order = ?', [orderId]);
+  });
+}
+
+/**
+ * Vrátí fixture do clean pre-submit stavu (tracking + consign password NULL, exported=0).
  * Volá se v setupu i teardownu — fixture jen RESETUJE, nestaví (plán R4).
+ * `exported=0` zrcadlí OrderRepository::clearTrackingNumber (cancel) — submit nastaví exported=1,
+ * a bez resetu by tlačítko Post parcel na dalším běhu zůstalo skryté.
  */
 export async function resetFixture(orderId: number): Promise<void> {
   await withConnection(async (conn) => {
     await conn.execute(
-      'UPDATE ps_packetery_order SET tracking_number = NULL, consign_password = NULL, consign_password_processed = NULL WHERE id_order = ?',
+      'UPDATE ps_packetery_order SET tracking_number = NULL, exported = 0, consign_password = NULL, consign_password_processed = NULL WHERE id_order = ?',
       [orderId],
     );
+  });
+}
+
+/** Nejvyšší id_order — marker pro detekci nově vytvořené objednávky v e2e běhu. */
+export async function getMaxOrderId(): Promise<number> {
+  return withConnection(async (conn) => {
+    const [rows] = await conn.query<mysql.RowDataPacket[]>('SELECT COALESCE(MAX(id_order),0) AS m FROM ps_orders');
+    return Number(rows[0].m);
   });
 }
 
