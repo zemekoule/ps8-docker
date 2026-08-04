@@ -22,18 +22,57 @@ export interface PacketeryOrderRow {
   length: number | null;
   width: number | null;
   height: number | null;
-  claim_id: string | null;
-  claim_password: string | null;
 }
 
 /** Vrátí řádek ps_packetery_order pro objednávku, nebo null. */
 export async function getPacketeryOrder(orderId: number): Promise<PacketeryOrderRow | null> {
   return withConnection(async (conn) => {
     const [rows] = await conn.query<mysql.RowDataPacket[]>(
-      'SELECT id_order, id_carrier, id_branch, is_ad, tracking_number, consign_password, consign_password_processed, length, width, height, claim_id, claim_password FROM ps_packetery_order WHERE id_order = ?',
+      'SELECT id_order, id_carrier, id_branch, is_ad, tracking_number, consign_password, consign_password_processed, length, width, height FROM ps_packetery_order WHERE id_order = ?',
       [orderId],
     );
     return (rows[0] as PacketeryOrderRow) ?? null;
+  });
+}
+
+/**
+ * Řádek ps_packetery_return (PES-3227: vratky mají od fáze 2 vlastní tabulku, ne sloupce na
+ * packetery_order). status ∈ created|pending|cancelled|rejected; pending nemá claim_id/password.
+ */
+export interface ReturnRow {
+  id_return: number;
+  id_order: number;
+  claim_id: string | null;
+  claim_password: string | null;
+  status: string;
+  source: string;
+  date_add: string;
+  email: string | null;
+  phone: string | null;
+}
+
+const RETURN_COLUMNS =
+  'id_return, id_order, claim_id, claim_password, status, source, date_add, email, phone';
+
+/** Poslední (nejnovější) vratka objednávky, nebo null když žádná neexistuje. */
+export async function getLatestReturn(orderId: number): Promise<ReturnRow | null> {
+  return withConnection(async (conn) => {
+    const [rows] = await conn.query<mysql.RowDataPacket[]>(
+      `SELECT ${RETURN_COLUMNS} FROM ps_packetery_return WHERE id_order = ? ORDER BY id_return DESC LIMIT 1`,
+      [orderId],
+    );
+    return (rows[0] as ReturnRow) ?? null;
+  });
+}
+
+/** Všechny vratky objednávky (nejstarší první). */
+export async function getReturnsByOrder(orderId: number): Promise<ReturnRow[]> {
+  return withConnection(async (conn) => {
+    const [rows] = await conn.query<mysql.RowDataPacket[]>(
+      `SELECT ${RETURN_COLUMNS} FROM ps_packetery_return WHERE id_order = ? ORDER BY id_return ASC`,
+      [orderId],
+    );
+    return rows as ReturnRow[];
   });
 }
 
@@ -66,9 +105,9 @@ export async function markSubmitted(orderId: number, trackingNumber: string): Pr
 }
 
 /**
- * Nastaví objednávce dummy podanou zásilku + existující vratku (bez volání API) — pro
- * viditelnost/search testy (A4, H). Storno takové vratky přes API nedělat (fake claim) —
- * v cleanupu čistit přes resetFixture (DB).
+ * Nastaví objednávce dummy podanou zásilku + existující (created) vratku v ps_packetery_return
+ * (bez volání API) — pro viditelnost/search testy (A4, H). Storno takové vratky přes API nedělat
+ * (fake claim) — v cleanupu čistit přes resetFixture (DB).
  */
 export async function setClaimFixture(
   orderId: number,
@@ -78,8 +117,14 @@ export async function setClaimFixture(
 ): Promise<void> {
   await withConnection(async (conn) => {
     await conn.execute(
-      'UPDATE ps_packetery_order SET tracking_number = ?, exported = 1, claim_id = ?, claim_password = ? WHERE id_order = ?',
-      [trackingNumber, claimId, claimPassword, orderId],
+      'UPDATE ps_packetery_order SET tracking_number = ?, exported = 1 WHERE id_order = ?',
+      [trackingNumber, orderId],
+    );
+    await conn.execute('DELETE FROM ps_packetery_return WHERE id_order = ?', [orderId]);
+    await conn.execute(
+      `INSERT INTO ps_packetery_return (id_order, claim_id, claim_password, status, source, date_add)
+       VALUES (?, ?, ?, 'created', 'admin', NOW())`,
+      [orderId, claimId, claimPassword],
     );
   });
 }
@@ -103,9 +148,11 @@ export async function clearPacketStatus(orderId: number): Promise<void> {
 export async function resetFixture(orderId: number): Promise<void> {
   await withConnection(async (conn) => {
     await conn.execute(
-      'UPDATE ps_packetery_order SET tracking_number = NULL, exported = 0, consign_password = NULL, consign_password_processed = NULL, claim_id = NULL, claim_password = NULL WHERE id_order = ?',
+      'UPDATE ps_packetery_order SET tracking_number = NULL, exported = 0, consign_password = NULL, consign_password_processed = NULL WHERE id_order = ?',
       [orderId],
     );
+    // returns live in their own table now (PES-3227); drop any fixtured/created ones for the order
+    await conn.execute('DELETE FROM ps_packetery_return WHERE id_order = ?', [orderId]);
   });
 }
 

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getPacketeryOrder, getLatestLog, injectDeliveredStatus, clearPacketStatus } from '../helpers/db';
+import { getPacketeryOrder, getLatestReturn, getLatestLog, injectDeliveredStatus, clearPacketStatus } from '../helpers/db';
 import { authFile } from '../helpers/env';
 import { createPickupOrder } from '../helpers/checkout';
 import { OrderDetailPage } from '../pages/OrderDetailPage';
@@ -21,9 +21,9 @@ test.afterEach(async ({ browser }) => {
   if (orderId === null) {
     return;
   }
-  const row = await getPacketeryOrder(orderId);
-  const needClaimCancel = !!row?.claim_id;
-  const needPacketCancel = !!row?.tracking_number;
+  const activeReturn = await getLatestReturn(orderId);
+  const needClaimCancel = activeReturn?.status === 'created';
+  const needPacketCancel = !!(await getPacketeryOrder(orderId))?.tracking_number;
   if (needClaimCancel) {
     const ctx = await browser.newContext({ storageState: authFile });
     try {
@@ -68,11 +68,12 @@ test('vytvoření a storno vratky v přehledu objednávek', async ({ page, brows
   await grid.createReturn(orderId);
   await grid.expectFlashContains(/The return was successfully created|successfully created/i);
 
-  // číslo vratky uloženo + zobrazeno, heslo uloženo, tracking netknutý; API log success
-  const afterCreate = (await getPacketeryOrder(orderId))!;
+  // číslo vratky uloženo (v packetery_return), heslo uloženo, tracking netknutý; API log success
+  const afterCreate = (await getLatestReturn(orderId))!;
   expect(afterCreate.claim_id, 'claim_id uložen').toBeTruthy();
   expect(afterCreate.claim_password, 'claim_password uložen').toBeTruthy();
-  expect(afterCreate.tracking_number, 'tracking netknutý').toBe(tracking);
+  expect(afterCreate.status, 'vratka created').toBe('created');
+  expect((await getPacketeryOrder(orderId))!.tracking_number, 'tracking netknutý').toBe(tracking);
   expect((await getLatestLog(orderId, 'claim-creation'))?.status).toBe('success');
   await grid.expectReturnLineVisible();
 
@@ -81,9 +82,9 @@ test('vytvoření a storno vratky v přehledu objednávek', async ({ page, brows
   await grid.cancelReturn(orderId);
   await grid.expectFlashContains(/was successfully cancelled|successfully cancelled/i);
 
-  const afterCancel = (await getPacketeryOrder(orderId))!;
-  expect(afterCancel.claim_id, 'claim_id smazán').toBeNull();
-  expect(afterCancel.claim_password, 'claim_password smazán').toBeNull();
-  expect(afterCancel.tracking_number, 'tracking stále netknutý (AC8)').toBe(tracking);
+  // storno v novém modelu vratku NEmaže, jen ji označí cancelled; tracking objednávky netknutý (AC8)
+  const afterCancel = (await getLatestReturn(orderId))!;
+  expect(afterCancel.status, 'vratka cancelled').toBe('cancelled');
+  expect((await getPacketeryOrder(orderId))!.tracking_number, 'tracking stále netknutý (AC8)').toBe(tracking);
   expect((await getLatestLog(orderId, 'claim-cancelling'))?.status).toBe('success');
 });

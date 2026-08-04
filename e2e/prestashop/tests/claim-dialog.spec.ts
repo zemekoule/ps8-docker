@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  markSubmitted, injectDeliveredStatus, setClaimFixture, clearPacketStatus, resetFixture, getPacketeryOrder,
+  markSubmitted, injectDeliveredStatus, setClaimFixture, clearPacketStatus, resetFixture, getLatestReturn,
 } from '../helpers/db';
 import { createPickupOrder } from '../helpers/checkout';
 import { OrderGridPage } from '../pages/OrderGridPage';
@@ -33,7 +33,7 @@ test('B1 — dialog u Create return; Zrušit → vratka nevznikne', async ({ pag
   const message = await grid.dismissActionDialog(orderId, 'createClaim');
 
   expect(message).toBe('Do you really wish to create the return? The customer will be notified by email.');
-  expect((await getPacketeryOrder(orderId))?.claim_id, 'po Zrušit vratka nevznikla').toBeNull();
+  expect(await getLatestReturn(orderId), 'po Zrušit vratka nevznikla').toBeNull();
 });
 
 test('B2 — dialog u Cancel return; Zrušit → vratka zůstane', async ({ page, browser }) => {
@@ -45,5 +45,5 @@ test('B2 — dialog u Cancel return; Zrušit → vratka zůstane', async ({ page
   const message = await grid.dismissActionDialog(orderId, 'cancelClaim');
 
   expect(message).toBe('Do you really wish to cancel the return?');
-  expect((await getPacketeryOrder(orderId))?.claim_id, 'po Zrušit vratka zůstala').toBe(CLAIM);
+  expect((await getLatestReturn(orderId))?.claim_id, 'po Zrušit vratka zůstala').toBe(CLAIM);
 });

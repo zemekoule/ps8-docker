@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setClaimFixture, resetFixture, getPacketeryOrder, getLatestLog } from '../helpers/db';
+import { setClaimFixture, resetFixture, getLatestReturn, getLatestLog } from '../helpers/db';
 import { createPickupOrder } from '../helpers/checkout';
 import { OrderGridPage } from '../pages/OrderGridPage';
 
@@ -33,6 +33,6 @@ test('F1 — storno vratky, kterou API odmítne → error flash + API log error'
   await grid.cancelReturn(orderId);
 
   await grid.expectFlashContains(/could not be cancelled\. More information can be found in the log/i);
-  expect((await getPacketeryOrder(orderId))?.claim_id, 'po chybě vratka zůstala (nesmazána)').toBe(BOGUS_CLAIM);
+  expect((await getLatestReturn(orderId))?.claim_id, 'po chybě vratka zůstala (nesmazána)').toBe(BOGUS_CLAIM);
   expect((await getLatestLog(orderId, 'claim-cancelling'))?.status, 'API log claim-cancelling / error').toBe('error');
 });

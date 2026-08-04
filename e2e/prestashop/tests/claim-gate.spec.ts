@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getPacketeryOrder, getLatestLog } from '../helpers/db';
+import { getLatestReturn, getLatestLog } from '../helpers/db';
 import { createPickupOrder } from '../helpers/checkout';
 import { OrderGridPage } from '../pages/OrderGridPage';
 
@@ -27,7 +27,7 @@ test('server-side gate: forged create/cancel return se neprovede', async ({ page
   // forged createClaim → generický flash, žádná vratka, žádný API log
   await grid.forgeAction(orderId, 'createClaim');
   await grid.expectFlashContains(/The return could not be created/i);
-  expect((await getPacketeryOrder(orderId))?.claim_id, 'žádná vratka nevznikla').toBeNull();
+  expect(await getLatestReturn(orderId), 'žádná vratka nevznikla').toBeNull();
   expect(await getLatestLog(orderId, 'claim-creation'), 'gate nesmí zapsat API log').toBeNull();
 
   // forged cancelClaim (bez existující vratky) → generický flash, žádný API log
