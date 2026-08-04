@@ -15,6 +15,19 @@ for f in compose.*.yml; do
   else
     state="○ stopnuto"
   fi
+
+  # SOAP/WSDL cíl modulu (viz bin/api-target): override v defines_custom.inc.php = STAGE, jinak PROD.
+  apifile="src/${tag}/config/defines_custom.inc.php"
+  if [ -f "$apifile" ] && grep -q "_PACKETERY_SOAP_WSDL_URL_" "$apifile"; then
+    apiurl="$(sed -nE "s/.*'_PACKETERY_SOAP_WSDL_URL_', *'([^']+)'.*/\1/p" "$apifile" | head -1)"
+    api="STAGE (${apiurl})"
+  elif [ -f "$apifile" ]; then
+    api="PROD (výchozí)"
+  else
+    api="—"
+  fi
+
   printf "  %-10s %s\n" "${tag}${mark}" "$state"
+  printf "  %-10s   ↳ API: %s\n" "" "$api"
 done
 echo "  (* = primární / DEFAULT_PS)"
