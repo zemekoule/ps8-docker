@@ -83,6 +83,26 @@ export class OrderGridPage extends BasePage {
     return message;
   }
 
+  /**
+   * Klikne row-akci, zamítne **každý** confirm() dialog a vrátí jejich počet. Zamítnutí prvního
+   * nezastaví další handlery, takže dvakrát navázaný handler dá počet 2. Akce se neprovede.
+   */
+  async countActionDialogs(orderId: number, action: 'createClaim' | 'cancelClaim'): Promise<number> {
+    const link = action === 'createClaim' ? this.createReturnLink(orderId) : this.cancelReturnLink(orderId);
+    let dialogs = 0;
+    this.page.on('dialog', (dialog) => {
+      dialogs += 1;
+      void dialog.dismiss();
+    });
+    await link.first().click();
+    await expect.poll(() => dialogs, { timeout: 5_000 }).toBeGreaterThan(0);
+    // Další dialog by přišel hned po zamítnutí prvního (stejný synchronní klik) — na "už žádný
+    // nepřijde" žádná událost není, takže krátké doběhnutí.
+    await this.page.waitForTimeout(1_000);
+
+    return dialogs;
+  }
+
   /** Ověří flash hlášku (info/success/danger) obsahující daný text. */
   async expectFlashContains(text: string | RegExp): Promise<void> {
     await expect(this.page.locator('.alert', { hasText: text }).first()).toBeVisible();

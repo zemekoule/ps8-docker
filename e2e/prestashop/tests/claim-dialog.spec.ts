@@ -6,7 +6,8 @@ import { createPickupOrder } from '../helpers/checkout';
 import { OrderGridPage } from '../pages/OrderGridPage';
 
 /**
- * E2E: potvrzovací dialogy vratky (PES-3252 AC4 / B1, B2) — správný text + „Zrušit → akce se neprovede".
+ * E2E: potvrzovací dialogy vratky (PES-3252 AC4 / B1, B2) — správný text + „Zrušit → akce se neprovede",
+ * a B3: dialog se zobrazí jen jednou.
  * API-free (dialog zamítnut → back.js preventDefault → žádná akce). Objednávku po testu NEmažeme.
  */
 
@@ -46,4 +47,15 @@ test('B2 — dialog u Cancel return; Zrušit → vratka zůstane', async ({ page
 
   expect(message).toBe('Do you really wish to cancel the return?');
   expect((await getLatestReturn(orderId))?.claim_id, 'po Zrušit vratka zůstala').toBe(CLAIM);
+});
+
+test('B3 — dialog se zobrazí jen jednou', async ({ page, browser }) => {
+  orderId = await createPickupOrder(browser);
+  await setClaimFixture(orderId, TRACKING, CLAIM, 'PWD1234567');
+
+  const grid = new OrderGridPage(page);
+  await grid.goto();
+  const dialogs = await grid.countActionDialogs(orderId, 'cancelClaim');
+
+  expect(dialogs, 'dialog naskočil vícekrát — skripty modulu jsou v adminu načtené dvakrát').toBe(1);
 });
