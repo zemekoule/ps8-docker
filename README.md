@@ -67,7 +67,8 @@ Primární verze je v `.env` (`DEFAULT_PS`).
 ### Přidání nové verze
 1. zkopíruj existující `compose.<tag>.yml` → nový tag, uprav `PS_VERSION`, `PS_ZIP_URL`,
    `DB_NAME`, `PS_DOMAIN`, Traefik labely a `src/<tag>` mount.
-2. `make up PS=<tag>`.
+2. potřebuje-li verze jiné PHP než šablona, přepiš i `build` (viz `compose.ps91.yml`).
+3. `make up PS=<tag>`.
 
 ## Dev režim (`make dev-on` / `dev-off`)
 PS dev režim (`_PS_MODE_DEV_`: detailní chyby + debug lišta) je **přepínatelný** — přes make
@@ -291,6 +292,7 @@ make e2e-report                           # HTML report z posledního běhu
 Detail (fixture, teardown, struktura, známá omezení): [`e2e/prestashop/README.md`](e2e/prestashop/README.md).
 
 ## Architektura (proč takhle)
-Image = jen PHP runtime (`images/php81/Dockerfile`), PrestaShop core se **nepeče** —
+Image = jen PHP runtime (`images/php<xy>/Dockerfile`), PrestaShop core se **nepeče** —
 instaluje se přes CLI proti `src/<tag>` (přidání verze na stejném PHP = bez `docker build`).
-Detailní plán: `.notes/plans/multi-version-dev-stack.md`.
+PHP runtime je per-verze: `php74` (ps178), `php81` (výchozí ze šablony, ps82), `php85` (ps91).
+Jinou verzi si tag vybere přepsáním `build` ve svém `compose.<tag>.yml`.

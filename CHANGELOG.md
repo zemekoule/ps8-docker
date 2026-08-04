@@ -3,6 +3,15 @@
 Změny **dev stacku** (ps8-docker), novější nahoře. Stack se neverzuje, záznamy jsou
 chronologické. Modul Packeta má vlastní `CHANGE_LOG.txt` ve svém repu — sem nepatří.
 
+## 2026-08-04
+- **`make status`** ukazuje u každé verze i SOAP/WSDL cíl modulu (STAGE / PROD).
+- E2E: vratky čtou tabulku `ps_packetery_return` (modul v3.6+), přidán smoke test admin
+  stránek migrovaných na Symfony a guard na dvojitý confirm dialog na PS 9.
+
+## 2026-07-09
+- **ps91 (PS 9.1) běží na PHP 8.5** — nový per-verze image `images/php85` (Xdebug 3.5.0).
+  PS 9.1 tuhle verzi doporučuje a unit testy modulu (PHPUnit 12) vyžadují PHP 8.3+.
+
 ## 2026-06-30
 - **`make ps-upgrade`** — in-place upgrade PS na nejnovější verzi v rámci majoru (přes
   autoupgrade modul). Data zůstávají, major se nenabízí, automatická záloha + rollback.
