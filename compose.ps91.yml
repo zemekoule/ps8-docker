@@ -1,11 +1,18 @@
 # Verze ps91 = PrestaShop 9.1.3 classic (jediná stažitelná 9.x distribuce).
 # PS_ZIP_URL čte bin/download pro populaci ./src/ps91 (host-side, ne kontejner).
+# Přepisuje build na php85 image + xdebug 3.5 (template míří na php81/3.4.5). Důvod: PS 9.1
+# doporučuje PHP 8.5 a unit testy modulu (PHPUnit 12) vyžadují PHP 8.3+.
 services:
   ps91:
     extends:
       file: compose.base-ps.yml
       service: ps-template
     container_name: ps91
+    build:
+      context: ./images/php85
+      args:
+        PHP_BASE_TAG: 8.5-apache
+        XDEBUG_VERSION: 3.5.0
     environment:
       DB_NAME: prestashop_ps91
       PS_DOMAIN: ps91.localhost

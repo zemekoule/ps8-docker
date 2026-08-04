@@ -1,7 +1,7 @@
 import { test, expect, Browser } from '@playwright/test';
 import {
   markSubmitted, injectDeliveredStatus, clearPacketStatus, resetFixture,
-  getPacketeryOrder, getLatestLog, getOrderContact,
+  getLatestReturn, getLatestLog, getOrderContact,
   setAddressCountry, setAddressPhones, setCustomerEmail, OrderContact,
 } from '../helpers/db';
 import { createPickupOrder } from '../helpers/checkout';
@@ -61,19 +61,10 @@ test('E1 — chybí e-mail zákazníka → konkrétní flash, žádný API log',
   await grid.createReturn(orderId!);
 
   await grid.expectFlashContains(/Customer email is missing\. Add it to the order and try again/i);
-  expect((await getPacketeryOrder(orderId!))?.claim_id, 'vratka nevznikla').toBeNull();
+  expect(await getLatestReturn(orderId!), 'vratka nevznikla').toBeNull();
   expect(await getLatestLog(orderId!, 'claim-creation'), 'pre-API fault → žádný API log').toBeNull();
 });
 
-test('E2 — chybí telefon i mobil → konkrétní flash, žádný API log', async ({ page, browser }) => {
-  await eligibleOrder(browser);
-  await setAddressPhones(original!.id_address, '', '');
-
-  const grid = new OrderGridPage(page);
-  await grid.goto();
-  await grid.createReturn(orderId!);
-
-  await grid.expectFlashContains(/Customer phone is missing\. Add it to the order and try again/i);
-  expect((await getPacketeryOrder(orderId!))?.claim_id, 'vratka nevznikla').toBeNull();
-  expect(await getLatestLog(orderId!, 'claim-creation'), 'pre-API fault → žádný API log').toBeNull();
-});
+// E2 (missing phone → "phone missing" flash) removed: PES-3227 bod 7e made the phone optional on the
+// module side (the Packeta API decides), so there is no longer a pre-API PHONE_MISSING gate. The
+// phone-optional behaviour is covered by the unit ClaimRequestFactoryTest and the phase-4 guest form e2e.
