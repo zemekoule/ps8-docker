@@ -6,9 +6,6 @@ import { OrderDetailPage } from '../pages/OrderDetailPage';
 /**
  * E2E: podání a zrušení zásilky (Packeta widget v detailu objednávky).
  *
- * Flow dokumentace (co/proč/edge cases):
- *   modules/prestashop/packetery/.notes/e2e/feature-catalog/packeta-prestashop/packet-submit-flow.md
- *
  * POZOR: volá stage Packeta API — Post parcel vytvoří REÁLNOU zásilku, Cancel ji reálně zruší.
  * Test je submit+cancel v jednom běhu; navíc afterEach (ensurePacketCancelled) zruší zásilku
  * i kdyby test spadl mezi submit a cancel. Fixture = objednávka #7 (výdejní místa).

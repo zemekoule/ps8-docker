@@ -3,7 +3,6 @@ import { config } from './helpers/env';
 
 /**
  * Playwright config pro e2e testy modulu Packeta (PrestaShop).
- * Plán: ../../.notes/plans/e2e-playwright-poc.md
  *
  * POZOR: dev env volá PRODUKČNÍ Packeta API — každý submit = reálná zásilka.
  * Proto workers=1 a retries=0: žádný paralelní běh ani retry, který by

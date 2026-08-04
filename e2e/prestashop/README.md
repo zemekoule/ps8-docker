@@ -3,9 +3,6 @@
 Playwright testy, které proklikají reálný admin flow modulu Packeta a ověří
 výsledek v UI i v databázi. Běží na hostu proti běžícímu dev stacku.
 
-- **Záměr a rozhodnutí:** [`../../.notes/module/e2e/e2e-plan.md`](../../.notes/module/e2e/e2e-plan.md)
-- **Co flow dělá (znalost o modulu):** `modules/prestashop/packetery/.notes/e2e/feature-catalog/`
-
 > ⚠️ **Dev env volá PRODUKČNÍ Packeta API.** Každé „Post parcel" vytvoří **reálnou
 > zásilku**, každý „Cancel" ji reálně zruší. Testy proto běží sériově (`workers=1`,
 > `retries=0`) a po sobě uklízejí (viz Teardown níže).

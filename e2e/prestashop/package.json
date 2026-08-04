@@ -2,7 +2,7 @@
   "name": "packeta-e2e-prestashop",
   "version": "0.0.0",
   "private": true,
-  "description": "E2E testy (Playwright) modulu Packeta pro PrestaShop. Plán: ../../.notes/module/e2e/e2e-plan.md",
+  "description": "E2E testy (Playwright) modulu Packeta pro PrestaShop.",
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",
