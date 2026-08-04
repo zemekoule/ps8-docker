@@ -3,6 +3,18 @@
 Změny **dev stacku** (ps8-docker), novější nahoře. Stack se neverzuje, záznamy jsou
 chronologické. Modul Packeta má vlastní `CHANGE_LOG.txt` ve svém repu — sem nepatří.
 
+## 2026-08-04 (2)
+- **Sdílené dev služby** — Traefik, Adminer a Mailpit vyndané z infra do `compose-shared.yml`
+  (projekt `devshared`, síť `dev_shared`), takže stack může běžet **současně s `wp-docker`**:
+  port 80 má jediného vlastníka a Adminer i Mailpit obsluhují oba projekty.
+- Adminer a Mailpit jsou nově na **`adminer.localhost`** / **`mailpit.localhost`** (přes Traefik) —
+  žádné host porty `8081` / `8025`. V Admineru se projekt vybírá polem *server* (`dev_db` / `wp_db`).
+  Mailpit ukládá data do pojmenovaného volume `mailpit_data` (dosavadní `./mailpit` už se nepoužívá).
+- Per-stack zůstává jen MariaDB (`dev_db` na `3308`, jen pro PhpStorm); visí i v `dev_shared`,
+  aby na ni dosáhl sdílený Adminer.
+- Nové `make shared` / `make shared-down`; `make down-all` sdílené služby shodí, jen když
+  v `dev_shared` nezbyl kontejner jiného stacku.
+
 ## 2026-08-04
 - **`make status`** ukazuje u každé verze i SOAP/WSDL cíl modulu (STAGE / PROD).
 - E2E: vratky čtou tabulku `ps_packetery_return` (modul v3.6+), přidán smoke test admin

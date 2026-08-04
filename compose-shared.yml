@@ -1,0 +1,66 @@
+# Sdílené dev služby pro všechny lokální stacky (ps8-docker, wp-docker): Traefik (jediný
+# vlastník hostového portu 80), Adminer a Mailpit. Vlastní compose projekt `devshared`,
+# takže je nahodí kterýkoli stack (`make up` / `make infra`) a druhé spuštění je no-op.
+# Soubor je ZÁMĚRNĚ identický v obou repech — při změně uprav oba.
+# Název s pomlčkou (ne `compose.shared.yml`) schválně: glob `compose.*.yml` = seznam verzí
+# (bin/status, make down-all), sdílené služby do něj patřit nesmí.
+services:
+  traefik:
+    image: traefik:v3
+    container_name: dev_traefik
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedByDefault=false
+      - --entryPoints.web.address=:80
+    ports:
+      - "80:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [dev_shared]
+
+  # Databáze všech stacků na jednom místě — server se vybírá polem „server" při přihlášení
+  # (`dev_db` = PrestaShop, `wp_db` = WordPress); oba visí v téhle síti.
+  adminer:
+    image: adminer
+    container_name: adminer
+    restart: unless-stopped
+    networks: [dev_shared]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dev_shared"
+      - "traefik.http.routers.adminer.rule=Host(`adminer.localhost`)"
+      - "traefik.http.routers.adminer.entryPoints=web"
+      - "traefik.http.services.adminer.loadbalancer.server.port=8080"
+
+  # SMTP sink pro všechny stacky. Kontejner se jmenuje `mailpit`, protože to je host, který si
+  # aplikace nastavují (PS admin, WP mu-plugin). SMTP port se NEpublikuje — posílá se jen
+  # zevnitř sítě.
+  mailpit:
+    image: axllent/mailpit
+    container_name: mailpit
+    restart: unless-stopped
+    volumes:
+      - mailpit_data:/data          # pojmenovaný volume, ne bind — data nesmí záležet na tom, který repo stack nahodil
+    environment:
+      MP_MAX_MESSAGES: 5000
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    networks: [dev_shared]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dev_shared"
+      - "traefik.http.routers.mailpit.rule=Host(`mailpit.localhost`)"
+      - "traefik.http.routers.mailpit.entryPoints=web"
+      - "traefik.http.services.mailpit.loadbalancer.server.port=8025"
+
+volumes:
+  mailpit_data:
+    name: mailpit_data
+
+# Tento soubor síť VYTVÁŘÍ; stacky ji berou jako external a připojují do ní své web
+# kontejnery (routing) i databázi (aby na ni dosáhl Adminer).
+networks:
+  dev_shared:
+    name: dev_shared

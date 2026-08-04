@@ -1,21 +1,8 @@
-# Sdílená vždy-běžící infra: traefik (routing podle hostname), mysql (schéma per
-# verze), adminer, mailpit. PS verze se přidávají přes compose.<tag>.yml
-# (skládá se přes -f, viz Makefile / bin/). PS služby NEpublikují porty — routuje Traefik.
+# Infra tohoto stacku: MariaDB se schématem per verze. Adminer, Mailpit a Traefik jsou
+# sdílené se sousedními stacky (compose-shared.yml, projekt `devshared`).
+# PS verze se přidávají přes compose.<tag>.yml (skládá se přes -f, viz Makefile / bin/).
+# PS služby NEpublikují porty — routuje Traefik.
 services:
-  traefik:
-    image: traefik:v3
-    container_name: traefik
-    restart: unless-stopped
-    command:
-      - --providers.docker=true
-      - --providers.docker.exposedByDefault=false
-      - --entryPoints.web.address=:80
-    ports:
-      - "80:80"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks: [prestashop_network]
-
   mysql:
     container_name: dev_db
     image: mariadb:12
@@ -26,33 +13,11 @@ services:
     volumes:
       - ./db:/var/lib/mysql
     ports:
-      - "3308:3306"
-    networks: [prestashop_network]
-
-  adminer:
-    image: adminer
-    container_name: adminer
-    restart: unless-stopped
-    ports:
-      - "8081:8080"
-    networks: [prestashop_network]
-
-  mailpit:
-    image: axllent/mailpit
-    container_name: mailpit
-    restart: unless-stopped
-    volumes:
-      - ./mailpit:/data
-    ports:
-      - "8025:8025"
-      - "1025:1025"
-    environment:
-      MP_MAX_MESSAGES: 5000
-      MP_DATABASE: /data/mailpit.db
-      MP_SMTP_AUTH_ACCEPT_ANY: 1
-      MP_SMTP_AUTH_ALLOW_INSECURE: 1
-    networks: [prestashop_network]
+      - "3308:3306"                 # jen pro nástroje na hostu (PhpStorm); wp-docker má 3309
+    networks: [prestashop_network, dev_shared]   # dev_shared kvůli sdílenému Admineru
 
 networks:
   prestashop_network:
     name: prestashop_network
+  dev_shared:
+    external: true

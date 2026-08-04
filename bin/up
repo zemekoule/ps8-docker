@@ -7,8 +7,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 [ -f "compose.$TAG.yml" ] || { echo "✗ neznámá verze: compose.$TAG.yml"; exit 1; }
 
-echo "▸ infra (traefik, mysql, adminer, mailpit) — vytvoří sdílenou síť"
-docker compose up -d traefik mysql adminer mailpit
+echo "▸ sdílené služby (Traefik, Adminer, Mailpit; projekt devshared) — vytvoří síť dev_shared"
+docker compose -p devshared -f compose-shared.yml up -d
+
+echo "▸ infra (MariaDB) — vytvoří síť prestashop_network"
+docker compose up -d mysql
 
 bin/download "$TAG"
 

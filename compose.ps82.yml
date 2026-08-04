@@ -17,14 +17,18 @@ services:
       - ./src/ps82:/var/www/html
     labels:
       - "traefik.enable=true"
+      - "traefik.docker.network=dev_shared"
       - "traefik.http.routers.ps82.rule=Host(`ps82.localhost`)"
       - "traefik.http.routers.ps82.entryPoints=web"
       - "traefik.http.services.ps82.loadbalancer.server.port=80"
-    networks: [prestashop_network]
+    networks: [prestashop_network, dev_shared]
 
-# Každá verze = vlastní compose projekt (-p ps82) nad sdílenou external sítí,
-# kterou vytváří infra (docker-compose.yml). Tím odpadají „orphan" varování
-# a každá verze má nezávislý lifecycle.
+# Každá verze = vlastní compose projekt (-p ps82) nad sdílenými external sítěmi:
+# prestashop_network vytváří infra (docker-compose.yml), dev_shared sdílená proxy
+# (compose-shared.yml). Tím odpadají „orphan" varování a každá verze má nezávislý lifecycle.
+# Label traefik.docker.network říká Traefiku, přes kterou z těch dvou sítí kontejner volat.
 networks:
   prestashop_network:
+    external: true
+  dev_shared:
     external: true

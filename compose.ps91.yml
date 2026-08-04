@@ -24,12 +24,15 @@ services:
       - ./src/ps91:/var/www/html
     labels:
       - "traefik.enable=true"
+      - "traefik.docker.network=dev_shared"
       - "traefik.http.routers.ps91.rule=Host(`ps91.localhost`)"
       - "traefik.http.routers.ps91.entryPoints=web"
       - "traefik.http.services.ps91.loadbalancer.server.port=80"
-    networks: [prestashop_network]
+    networks: [prestashop_network, dev_shared]
 
-# Viz compose.ps82.yml — per-verze projekt nad sdílenou external sítí (infra).
+# Viz compose.ps82.yml — per-verze projekt nad sdílenými external sítěmi (infra + proxy).
 networks:
   prestashop_network:
+    external: true
+  dev_shared:
     external: true
