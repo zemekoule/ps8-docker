@@ -5,7 +5,7 @@ export
 
 PS ?= $(DEFAULT_PS)
 
-.PHONY: up build infra shared shared-down down down-all drop status logs shell shell-root mysql php xdebug check fix translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
+.PHONY: up build infra shared shared-down down down-all drop status logs shell shell-root mysql php xdebug check fix test test-coverage translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
 
 # Sdílené dev služby (Traefik na :80, Adminer, Mailpit) — vlastní projekt `devshared`,
 # společný s wp-docker.
@@ -33,6 +33,10 @@ xdebug:     ; docker exec -it $(PS) su --shell /bin/bash www-data --command "XDE
 # QA modulu (composer skripty v dev toolingu):
 check:      ; docker exec $(PS) bash -c "cd /var/www/packetery-dev/ && composer check:all"
 fix:        ; docker exec $(PS) bash -c "cd /var/www/packetery-dev/ && composer fix:all"
+# Unit testy modulu (PHPUnit) — dev tooling vyžaduje PHP 8.3+, takže jen ps91.
+# test-coverage vygeneruje HTML report do modules/prestashop/coverage/index.html.
+test:          ; docker exec -u www-data $(PS) bash -c "cd /var/www/packetery-dev/ && composer test"
+test-coverage: ; docker exec -u www-data $(PS) bash -c "cd /var/www/packetery-dev/ && composer test:coverage"
 # Nepřeložené (missing) / osiřelé (orphan) stringy modulu na aktuální větvi (živý working tree):
 #   make translations            # proti DEFAULT_PS
 #   make translations PS=ps91    # proti jiné verzi

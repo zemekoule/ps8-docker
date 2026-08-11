@@ -62,6 +62,7 @@ Primární verze je v `.env` (`DEFAULT_PS`).
 | `make php PS=ps91 ARGS="bin/console …"` | php CLI |
 | `make xdebug PS=ps91 ARGS="…"` | php CLI s Xdebug session |
 | `make check` / `make fix` | QA modulu (`composer check:all` / `fix:all`) |
+| `make test` / `make test-coverage` | unit testy modulu (PHPUnit) + HTML report pokrytí — viz níže |
 | `make translations` | nepřeložené (missing) + osiřelé (orphan) CZ/SK stringy modulu na aktuální větvi |
 | `make api-stage` / `make api-prod` | přepne SOAP/WSDL cíl modulu na Packeta stage / zpět na prod (per verze přes `PS=`) |
 | `make dev-on` / `make dev-off` / `make dev-status` | přepne/zjistí PS dev režim (per verze přes `PS=`) — viz níže |
@@ -144,6 +145,26 @@ make au-backups      PS=ps82                                       # seznam zál
 Žije v `modules/prestashop/packetery` (vlastní git repo `Zasilkovna/prestashop`),
 bind-mountnutý do **všech** verzí — edituješ jednou, projeví se ve všech běžících
 instancích. **Změny modulu commituješ do modulového repa**, ne sem.
+
+### Unit testy (`make test` / `make test-coverage`)
+Testy žijí v **kořeni modulového repa** (`modules/prestashop/tests/`), ne uvnitř `packetery/`.
+
+```
+make test                 # PHPUnit, celá suite
+make test-coverage        # totéž + HTML report pokrytí
+open modules/prestashop/coverage/index.html
+```
+
+Obojí běží proti `DEFAULT_PS` (ps91). Jinou verzi přes `PS=` nezadávej — dev tooling modulu
+(PHPUnit 12) vyžaduje **PHP 8.3+**, takže na ps82 (PHP 8.1) composer odmítne i start.
+
+Report měří jen `packetery/libs` (`<source>` v `phpunit.xml.dist`). Zbytek modulu
+(`packetery.php`, `controllers/`, `upgrade/`) dědí z tříd jádra PrestaShopu a bez běžící
+instance ho nelze instancovat — v reportu by jen visel na nule.
+
+Coverage driver je Xdebug, který má ve stacku natvrdo `xdebug.mode=debug`; `composer test:coverage`
+si proto sám předřazuje `XDEBUG_MODE=coverage` (přepíše to jen pro ten jeden běh). Výstupní
+složka `coverage/` je v modulovém repu gitignorovaná.
 
 ### Kontrola překladů (`make translations`)
 Modul používá starý hashovaný systém překladů (`$_MODULE`). `make translations`
