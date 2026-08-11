@@ -2,7 +2,10 @@
 
 Dev prostředí pro vývoj modulu **Packeta** proti více verzím PrestaShopu současně
 (PS 8.2.x + PS 9.1.x na startu). Jeden checkout modulu sdílený do všech verzí,
-sdílený MariaDB (schéma per verze), Adminer + Mailpit, routing přes Traefik.
+vlastní MariaDB se schématem per verze.
+
+Traefik, Adminer a Mailpit jsou **sdílené se sousedními dev stacky** (`wp-docker`) — proto může
+tenhle stack běžet současně s nimi, viz [Souběh s dalšími dev stacky](#souběh-s-dalšími-dev-stacky).
 
 ## Prerekvizity
 - Docker + `docker compose`
@@ -39,7 +42,7 @@ make status
 
 **Jen jedna verze:** `make down PS=ps91` (stop) · `make up PS=ps91` (start).
 
-> `make up` vždy nejdřív zvedne i infra (traefik/mysql/adminer/mailpit), takže stačí jeden příkaz.
+> `make up` vždy nejdřív zvedne i sdílené služby a MariaDB, takže stačí jeden příkaz.
 > `make up` bez argumentu zvedne **jen primární** verzi — ostatní si nahoď ručně.
 
 ## Verze
@@ -59,10 +62,12 @@ Primární verze je v `.env` (`DEFAULT_PS`).
 | `make php PS=ps91 ARGS="bin/console …"` | php CLI |
 | `make xdebug PS=ps91 ARGS="…"` | php CLI s Xdebug session |
 | `make check` / `make fix` | QA modulu (`composer check:all` / `fix:all`) |
+| `make test` / `make test-coverage` | unit testy modulu (PHPUnit) + HTML report pokrytí — viz níže |
 | `make translations` | nepřeložené (missing) + osiřelé (orphan) CZ/SK stringy modulu na aktuální větvi |
 | `make api-stage` / `make api-prod` | přepne SOAP/WSDL cíl modulu na Packeta stage / zpět na prod (per verze přes `PS=`) |
 | `make dev-on` / `make dev-off` / `make dev-status` | přepne/zjistí PS dev režim (per verze přes `PS=`) — viz níže |
 | `make ps-upgrade` | upgrade verze PS v rámci majoru (in-place, data zůstanou) — viz níže |
+| `make shared` / `make shared-down` | sdílené služby (Traefik, Adminer, Mailpit) — společné s `wp-docker`, viz níže |
 
 ### Přidání nové verze
 1. zkopíruj existující `compose.<tag>.yml` → nový tag, uprav `PS_VERSION`, `PS_ZIP_URL`,
@@ -140,6 +145,26 @@ make au-backups      PS=ps82                                       # seznam zál
 Žije v `modules/prestashop/packetery` (vlastní git repo `Zasilkovna/prestashop`),
 bind-mountnutý do **všech** verzí — edituješ jednou, projeví se ve všech běžících
 instancích. **Změny modulu commituješ do modulového repa**, ne sem.
+
+### Unit testy (`make test` / `make test-coverage`)
+Testy žijí v **kořeni modulového repa** (`modules/prestashop/tests/`), ne uvnitř `packetery/`.
+
+```
+make test                 # PHPUnit, celá suite
+make test-coverage        # totéž + HTML report pokrytí
+open modules/prestashop/coverage/index.html
+```
+
+Obojí běží proti `DEFAULT_PS` (ps91). Jinou verzi přes `PS=` nezadávej — dev tooling modulu
+(PHPUnit 12) vyžaduje **PHP 8.3+**, takže na ps82 (PHP 8.1) composer odmítne i start.
+
+Report měří jen `packetery/libs` (`<source>` v `phpunit.xml.dist`). Zbytek modulu
+(`packetery.php`, `controllers/`, `upgrade/`) dědí z tříd jádra PrestaShopu a bez běžící
+instance ho nelze instancovat — v reportu by jen visel na nule.
+
+Coverage driver je Xdebug, který má ve stacku natvrdo `xdebug.mode=debug`; `composer test:coverage`
+si proto sám předřazuje `XDEBUG_MODE=coverage` (přepíše to jen pro ten jeden běh). Výstupní
+složka `coverage/` je v modulovém repu gitignorovaná.
 
 ### Kontrola překladů (`make translations`)
 Modul používá starý hashovaný systém překladů (`$_MODULE`). `make translations`
@@ -222,17 +247,35 @@ make carriers PS=ps82 REFRESH=1     # čerstvý feed
 |---|---|
 | storefront | http://`<tag>`.localhost |
 | back office | http://`<tag>`.localhost/`<PS_FOLDER_ADMIN>` |
-| Adminer | http://localhost:8081 (vidí všechna schémata `prestashop_<tag>`) |
-| Mailpit | http://localhost:8025 |
+| Adminer | http://adminer.localhost (server `dev_db`; vidí všechna schémata `prestashop_<tag>`) |
+| Mailpit | http://mailpit.localhost |
 | MariaDB | localhost:3308 (root / asdf) |
 
+## Souběh s dalšími dev stacky
+Traefik, Adminer a Mailpit nežijí v `docker-compose.yml` tohoto stacku, ale v
+**`compose-shared.yml`** — vlastní compose projekt `devshared`, jediný vlastník hostového portu 80.
+Nahodí ho `make up` i `make infra` kteréhokoli stacku, druhé spuštění je no-op. Kontejnery verzí
+jsou proto ve dvou sítích: `prestashop_network` (k MariaDB) a `dev_shared` (přes ni na ně routuje
+Traefik — proto label `traefik.docker.network`).
+
+Sdílený je i **Adminer** (`adminer.localhost` — projekt vybereš polem *server*: `dev_db` /
+`wp_db`) a **Mailpit** (`mailpit.localhost`, jedna schránka pro všechno). Proto do sdílené sítě
+patří i `mysql` — jinak by na ni Adminer nedosáhl.
+
+Per-stack zůstává jen **MariaDB**: vlastní data, vlastní verze. Host port má každá jiný
+(`3308` tady, `3309` ve `wp-docker`), ale ten potřebuje jen PhpStorm.
+
+- `compose-shared.yml` je v obou repech **identický** — když ho měníš, uprav oba.
+- `make down-all` sdílené služby shodí taky, ale **jen když v `dev_shared` nezbyl kontejner jiného
+  stacku** — běžícímu `wp-docker` nic neodstřihne. Ručně (a bez ohledu na sousedy): `make shared-down`.
+
 ## E-maily (Mailpit)
-Mailpit je **sdílený SMTP sink** pro všechny verze — vše odeslané skončí v http://localhost:8025
-(žádné maily neodejdou ven). Nastav v adminu každé verze, kterou chceš testovat:
+Mailpit je **sdílený SMTP sink** pro všechny verze i sousední stacky — vše odeslané skončí
+v http://mailpit.localhost (žádné maily neodejdou ven). Nastav v adminu každé verze, kterou chceš testovat:
 
 Admin → **Pokročilé parametry → E-mail** (v PS 9 pod **Nástroje → E-maily**):
 - zvol **„Nastavit vlastní parametry SMTP"**
-- **SMTP server:** `mailpit`  ← container name na sdílené síti, **ne** `localhost`
+- **SMTP server:** `mailpit`  ← container name ve sdílené síti, **ne** `localhost`
 - **Port:** `1025`
 - **Šifrování:** žádné
 - **uživatel / heslo:** prázdné (Mailpit přijme cokoliv)

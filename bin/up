@@ -7,10 +7,23 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 [ -f "compose.$TAG.yml" ] || { echo "✗ neznámá verze: compose.$TAG.yml"; exit 1; }
 
-echo "▸ infra (traefik, mysql, adminer, mailpit) — vytvoří sdílenou síť"
-docker compose up -d traefik mysql adminer mailpit
+echo "▸ sdílené služby (Traefik, Adminer, Mailpit; projekt devshared) — vytvoří síť dev_shared"
+docker compose -p devshared -f compose-shared.yml up -d
+
+echo "▸ infra (MariaDB) — vytvoří síť prestashop_network"
+docker compose up -d mysql
 
 bin/download "$TAG"
+
+# Počkej, než MariaDB přijímá spojení. Kontejner umí `exec` dřív, než je DB ready — bez tohoto
+# gate spadne dotaz níž do fallbacku a už běžící instalace se vyhodnotí jako čerstvá (a přepne
+# se dev režim).
+echo "▸ čekám na MariaDB (dev_db)"
+for i in $(seq 1 60); do
+  docker exec dev_db mariadb-admin ping -u root -pasdf --silent >/dev/null 2>&1 && break
+  [ "$i" = 60 ] && { echo "✗ MariaDB nenaběhla do 60 s — viz: docker logs dev_db"; exit 1; }
+  sleep 1
+done
 
 # Čerstvá instalace? (schéma ještě nemá tabulky) — pak na konci zapneme dev režim.
 DB_NAME="$(grep -E 'DB_NAME:' "compose.$TAG.yml" | sed -E 's/.*DB_NAME: *"?([^" ]+)"?.*/\1/')"

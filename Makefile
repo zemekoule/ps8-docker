@@ -5,13 +5,19 @@ export
 
 PS ?= $(DEFAULT_PS)
 
-.PHONY: up build infra down down-all drop status logs shell shell-root mysql php xdebug check fix translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
+.PHONY: up build infra shared shared-down down down-all drop status logs shell shell-root mysql php xdebug check fix test test-coverage translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
+
+# Sdílené dev služby (Traefik na :80, Adminer, Mailpit) — vlastní projekt `devshared`,
+# společný s wp-docker.
+SHARED = docker compose -p devshared -f compose-shared.yml
 
 up:         ; bin/up $(PS)
 configure:  ; bin/configure $(PS) $(ARGS)        # post-install nastavení (fáze 2); ARGS="--dry-run" jen vypíše
 carriers:   ; bin/carriers $(PS) $(if $(COUNTRY),--country=$(COUNTRY)) $(if $(REFRESH),--refresh)   # výpis dostupných Zásilkovna dopravců
 build:      ; docker compose -p $(PS) -f compose.$(PS).yml build $(PS)   # rebuild image po editaci Dockerfile
-infra:      ; docker compose up -d traefik mysql adminer mailpit
+infra:      ; $(SHARED) up -d && docker compose up -d mysql
+shared:     ; $(SHARED) up -d                     # jen sdílené služby (nahodí je i make up / infra)
+shared-down: ; $(SHARED) down                     # shodí Traefik/Adminer/Mailpit — i pro wp-docker!
 down:       ; docker compose -p $(PS) -f compose.$(PS).yml down
 drop:       ; bin/drop $(PS)
 status:     ; bin/status
@@ -27,6 +33,10 @@ xdebug:     ; docker exec -it $(PS) su --shell /bin/bash www-data --command "XDE
 # QA modulu (composer skripty v dev toolingu):
 check:      ; docker exec $(PS) bash -c "cd /var/www/packetery-dev/ && composer check:all"
 fix:        ; docker exec $(PS) bash -c "cd /var/www/packetery-dev/ && composer fix:all"
+# Unit testy modulu (PHPUnit) — dev tooling vyžaduje PHP 8.3+, takže jen ps91.
+# test-coverage vygeneruje HTML report do modules/prestashop/coverage/index.html.
+test:          ; docker exec -u www-data $(PS) bash -c "cd /var/www/packetery-dev/ && composer test"
+test-coverage: ; docker exec -u www-data $(PS) bash -c "cd /var/www/packetery-dev/ && composer test:coverage"
 # Nepřeložené (missing) / osiřelé (orphan) stringy modulu na aktuální větvi (živý working tree):
 #   make translations            # proti DEFAULT_PS
 #   make translations PS=ps91    # proti jiné verzi
@@ -81,7 +91,8 @@ e2e-report:
 	@cd e2e/prestashop && export NVM_DIR="$$HOME/.nvm" && . "$$NVM_DIR/nvm.sh" && nvm use >/dev/null && \
 	  npx playwright show-report
 
-# Shodí všechny běžící verze (každá vlastní projekt) + infra.
+# Shodí všechny běžící verze (každá vlastní projekt) + infra. Sdílené služby shodí taky, ale
+# jen když v síti dev_shared nezbyl kontejner jiného stacku (jinak by odstřihly wp-docker).
 down-all:
 	@for f in compose.*.yml; do \
 	  [ "$$f" = "compose.base-ps.yml" ] && continue; \
@@ -90,3 +101,9 @@ down-all:
 	  docker compose -p "$$tag" -f "$$f" down; \
 	done
 	@docker compose down
+	@if [ -z "$$(docker ps --filter network=dev_shared \
+	              --format '{{.Label "com.docker.compose.project"}}' | grep -v '^devshared$$')" ]; then \
+	  $(SHARED) down; \
+	else \
+	  echo "▸ sdílené služby běží dál — visí v nich jiný stack"; \
+	fi

@@ -1,7 +1,6 @@
 .idea/
 /.env
 /db/
-/mailpit/
 /modules/
 /src/
 /CLAUDE.md
