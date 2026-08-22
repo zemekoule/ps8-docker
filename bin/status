@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Přehled: definované verze (compose.<tag>.yml) vs. běžící + URL.
+# Přehled: definované verze (compose.<tag>.yml) vs. běžící + URL + stav sdíleného Traefiku.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 DEFAULT_PS="$(grep -E '^DEFAULT_PS=' .env | cut -d= -f2)"
@@ -31,3 +31,24 @@ for f in compose.*.yml; do
   printf "  %-10s   ↳ API: %s\n" "" "$api"
 done
 echo "  (* = primární / DEFAULT_PS)"
+
+# Sdílený Traefik (projekt devshared, společný s wp-docker). Kromě běží/neběží hlídá i zombie stav:
+# proces uvnitř jede (docker ps hlásí Up), ale kontejner přišel o síť nebo o publikovaný port 80 —
+# typicky po restartu Dockeru / uspání stroje. Compose ho podle config-hashe považuje za v pořádku,
+# takže `make up` ho neopraví a weby jsou nedostupné.
+# Oprava cílí jen na Traefik: `make shared-down` by shodil Adminer/Mailpit i běžícímu wp-docker.
+traefik_fix="         oprava: docker compose -p devshared -f compose-shared.yml up -d --force-recreate traefik"
+
+echo
+if [ -z "$(docker ps --filter 'name=^dev_traefik$' --format '{{.ID}}')" ]; then
+  echo "Traefik: ○ stopnuto — nahodí ho: make shared"
+elif ! docker port dev_traefik 80 2>/dev/null | grep -q .; then
+  echo "Traefik: ✗ rozbitý — neposlouchá na hostovém portu 80 (weby nepojedou)"
+  echo "$traefik_fix"
+elif ! docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}
+{{end}}' dev_traefik 2>/dev/null | grep -qx dev_shared; then
+  echo "Traefik: ✗ rozbitý — není připojený k síti dev_shared (weby nepojedou)"
+  echo "$traefik_fix"
+else
+  echo "Traefik: ● běží (:80)"
+fi
