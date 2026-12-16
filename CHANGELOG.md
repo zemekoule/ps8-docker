@@ -3,6 +3,12 @@
 Změny **dev stacku** (ps8-docker), novější nahoře. Stack se neverzuje, záznamy jsou
 chronologické. Modul Packeta má vlastní `CHANGE_LOG.txt` ve svém repu — sem nepatří.
 
+## 2026-12-16
+- **HTTPS** — PS verze běží na `https://<tag>.localhost`, http přesměruje PrestaShop. TLS ukončuje
+  sdílený Traefik (nový entrypoint `:443`) certifikátem z `mkcert`; vystaví ho nové `make certs`
+  do `~/.dev-certs/` (`bin/setup` ho udělá sám). `make up` zapíná SSL v konfiguraci PS i na existujících
+  instalacích. Adminer, Mailpit a `wp-docker` zůstávají na http.
+
 ## 2026-08-04 (2)
 - **Sdílené dev služby** — Traefik, Adminer a Mailpit vyndané z infra do `compose-shared.yml`
   (projekt `devshared`, síť `dev_shared`), takže stack může běžet **současně s `wp-docker`**:

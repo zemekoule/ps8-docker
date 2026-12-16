@@ -27,6 +27,9 @@ services:
       - "traefik.docker.network=dev_shared"
       - "traefik.http.routers.ps91.rule=Host(`ps91.localhost`)"
       - "traefik.http.routers.ps91.entryPoints=web"
+      - "traefik.http.routers.ps91-https.rule=Host(`ps91.localhost`)"
+      - "traefik.http.routers.ps91-https.entryPoints=websecure"
+      - "traefik.http.routers.ps91-https.tls=true"
       - "traefik.http.services.ps91.loadbalancer.server.port=80"
     networks: [prestashop_network, dev_shared]
 

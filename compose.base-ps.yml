@@ -25,6 +25,7 @@ services:
     volumes:
       - ./xdebug.ini:/usr/local/etc/php/conf.d/xdebug.ini
       - ./tools:/var/www/dev-tools:ro          # configure engine + profily (fáze 2)
+      - ./apache-https-proxy.conf:/etc/apache2/conf-enabled/https-proxy.conf:ro
       - type: bind
         source: ./modules/prestashop/packetery
         target: /var/www/html/modules/packetery

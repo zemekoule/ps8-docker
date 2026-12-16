@@ -14,7 +14,7 @@ const ps = process.env.PS || process.env.DEFAULT_PS || 'ps82';
  */
 export const config = {
   ps,
-  baseURL: process.env.PS_BASE_URL || `http://${ps}.localhost`,
+  baseURL: process.env.PS_BASE_URL || `https://${ps}.localhost`,
   adminFolder: process.env.PS_FOLDER_ADMIN || 'admin1234',
   adminEmail: process.env.ADMIN_MAIL || 'demo@prestashop.com',
   adminPassword: process.env.ADMIN_PASSWD || 'prestashop_demo',

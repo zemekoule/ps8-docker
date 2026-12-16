@@ -23,6 +23,9 @@ fi
 echo "▸ .env"
 if [ -f .env ]; then echo "  ✓ existuje"; else cp .env.example .env; echo "  ✓ vytvořen z .env.example"; fi
 
+echo "▸ HTTPS certifikát"
+if [ -f "$HOME/.dev-certs/ps-docker.pem" ]; then echo "  ✓ existuje"; else bin/certs; fi
+
 DEFAULT_PS="$(grep -E '^DEFAULT_PS=' .env | cut -d= -f2)"
 echo "▸ nahazuji primární verzi: $DEFAULT_PS"
 bin/up "$DEFAULT_PS"
