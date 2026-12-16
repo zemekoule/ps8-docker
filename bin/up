@@ -6,6 +6,7 @@ TAG="${1:?usage: bin/up <tag>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 [ -f "compose.$TAG.yml" ] || { echo "✗ neznámá verze: compose.$TAG.yml"; exit 1; }
+[ -f "$HOME/.dev-certs/ps-docker.pem" ] || { echo "✗ chybí HTTPS certifikát — vytvoř ho: make certs"; exit 1; }
 
 echo "▸ sdílené služby (Traefik, Adminer, Mailpit; projekt devshared) — vytvoří síť dev_shared"
 docker compose -p devshared -f compose-shared.yml up -d
@@ -47,11 +48,11 @@ for i in $(seq 1 90); do
   sleep 2
 done
 
-# readiness HTTP přes Traefik (Host header, bez závislosti na *.localhost DNS).
+# readiness HTTPS přes Traefik (--resolve, bez závislosti na *.localhost DNS).
 # Polluje, dokud Traefik nezaregistruje route (2xx/3xx) — ne přechodné 404.
 code=000
 for i in $(seq 1 20); do
-  code="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $DOMAIN" http://127.0.0.1/ || echo 000)"
+  code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/" || echo 000)"
   case "$code" in 2*|3*) break;; esac
   sleep 1
 done
@@ -59,10 +60,9 @@ done
 # subjekt mailů má tvar "… [<shop_name>]". Base entrypoint --name nenastavuje,
 # proto ho dopisujeme tady. Idempotentní: zapíše jen když se liší (čerstvý install),
 # jinak no-op. Nekritické — chyba neshodí up.
+DB_PREFIX="$(docker exec "$TAG" printenv DB_PREFIX 2>/dev/null || echo ps_)"
 SHOP_NAME="$(docker exec "$TAG" printenv PS_SHOP_NAME 2>/dev/null || true)"
 if [ -n "$SHOP_NAME" ]; then
-  DB_NAME="$(docker exec "$TAG" printenv DB_NAME 2>/dev/null || true)"
-  DB_PREFIX="$(docker exec "$TAG" printenv DB_PREFIX 2>/dev/null || echo ps_)"
   if docker exec dev_db mariadb -u root -pasdf "$DB_NAME" -e \
        "UPDATE ${DB_PREFIX}configuration SET value='${SHOP_NAME}' WHERE name='PS_SHOP_NAME' AND value<>'${SHOP_NAME}';" 2>/dev/null; then
     echo "▸ název obchodu: $SHOP_NAME"
@@ -70,6 +70,22 @@ if [ -n "$SHOP_NAME" ]; then
     echo "⚠ název obchodu se nepodařilo nastavit (nekritické)"
   fi
 fi
+
+# HTTPS ukončuje Traefik; PS ho pozná z X-Forwarded-Proto. Zapnutí SSL přepne odkazy na https
+# a http přesměruje. PS 9 PS_SSL_ENABLED_EVERYWHERE nemá — tam UPDATE nic nezmění.
+# Při přepnutí se maže cache — modulové šablony (např. menu) v ní drží vygenerované http odkazy.
+changed="$(docker exec dev_db mariadb -u root -pasdf "$DB_NAME" -N -e \
+  "UPDATE ${DB_PREFIX}configuration SET value='1' WHERE name IN ('PS_SSL_ENABLED','PS_SSL_ENABLED_EVERYWHERE') AND value<>'1'; SELECT ROW_COUNT();" \
+  2>/dev/null || echo err)"
+case "$changed" in
+  0) ;;
+  err) echo "⚠ SSL v konfiguraci PS se nepodařilo zapnout (nekritické)" ;;
+  *)
+    echo "▸ SSL zapnuté → mažu cache"
+    docker exec -u www-data -w /var/www/html "$TAG" php bin/console cache:clear --no-warmup >/dev/null 2>&1 \
+      || echo "⚠ cache se nepodařilo smazat — v cache můžou zůstat http odkazy (make php ARGS=\"bin/console cache:clear\")"
+    ;;
+esac
 
 # Čerstvá instalace → zapni dev režim (přepínatelný: make dev-on/dev-off nebo admin UI).
 # Při restartu už běžící verze dev stav neměníme (mohl sis ho přepnout).
@@ -79,5 +95,5 @@ if [ "$FRESH" = 1 ]; then
 fi
 
 echo ""
-echo "✅ $TAG ready (HTTP $code) → http://$DOMAIN   (admin: http://$DOMAIN/$ADMIN)"
+echo "✅ $TAG ready (HTTP $code) → https://$DOMAIN   (admin: https://$DOMAIN/$ADMIN)"
 echo "   logy: docker logs -f $TAG"

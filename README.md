@@ -10,13 +10,14 @@ tenhle stack běžet současně s nimi, viz [Souběh s dalšími dev stacky](#so
 ## Prerekvizity
 - Docker + `docker compose`
 - přístup ke `git@github.com:Zasilkovna/prestashop.git` (modul)
+- `mkcert` s nainstalovanou lokální CA (`brew install mkcert && mkcert -install`) — kvůli HTTPS
 
 ## Rychlý start
 ```bash
 bin/setup        # naklonuje modul, připraví .env, nahodí primární verzi
 make status      # přehled verzí + URL
 ```
-Po dokončení: http://ps91.localhost (storefront), `/admin1234` (back office).
+Po dokončení: https://ps91.localhost (storefront), `/admin1234` (back office).
 
 ## Každodenní práce (start / stop / restart)
 Scénáře, jak to ovládat. Data (`db/`, `src/`) se stop/startem **neztrácí** — maže je jen `make drop`.
@@ -245,15 +246,26 @@ make carriers PS=ps82 REFRESH=1     # čerstvý feed
 ## Služby
 | služba | URL |
 |---|---|
-| storefront | http://`<tag>`.localhost |
-| back office | http://`<tag>`.localhost/`<PS_FOLDER_ADMIN>` |
+| storefront | https://`<tag>`.localhost |
+| back office | https://`<tag>`.localhost/`<PS_FOLDER_ADMIN>` |
 | Adminer | http://adminer.localhost (server `dev_db`; vidí všechna schémata `prestashop_<tag>`) |
 | Mailpit | http://mailpit.localhost |
 | MariaDB | localhost:3308 (root / asdf) |
 
+## HTTPS
+PS verze běží na **https** (http přesměruje PrestaShop sám). TLS ukončuje sdílený Traefik na `:443`
+certifikátem z `mkcert`; PS kontejnery dál mluví HTTP a o HTTPS ví z hlavičky `X-Forwarded-Proto`
+(Apache z ní nastaví `HTTPS=on` — `apache-https-proxy.conf`; bez toho admin PS 9 odmítne login).
+- `make certs` vystaví cert pro domény všech verzí (`PS_DOMAIN` z `compose.<tag>.yml`) do
+  `~/.dev-certs/` — mimo repo, protože Traefik může nahodit i `wp-docker`. `bin/setup` ho udělá sám,
+  `make up` bez něj skončí s hláškou.
+- **Nová verze** = po přidání `compose.<tag>.yml` znovu `make certs`.
+- `make up` zapne v PS `PS_SSL_ENABLED` (a v 1.7/8 `PS_SSL_ENABLED_EVERYWHERE`) — i na už existující instalaci.
+- Adminer a Mailpit zůstávají na http (sdílené s `wp-docker`).
+
 ## Souběh s dalšími dev stacky
 Traefik, Adminer a Mailpit nežijí v `docker-compose.yml` tohoto stacku, ale v
-**`compose-shared.yml`** — vlastní compose projekt `devshared`, jediný vlastník hostového portu 80.
+**`compose-shared.yml`** — vlastní compose projekt `devshared`, jediný vlastník hostových portů 80 a 443.
 Nahodí ho `make up` i `make infra` kteréhokoli stacku, druhé spuštění je no-op. Kontejnery verzí
 jsou proto ve dvou sítích: `prestashop_network` (k MariaDB) a `dev_shared` (přes ni na ně routuje
 Traefik — proto label `traefik.docker.network`).
@@ -303,7 +315,7 @@ Cíl: breakpoint v modulu se zastaví při načtení stránky. Stack-side je Xde
 **4. Breakpoint + trigger** — dej breakpoint do modulu. Máme `start_with_request=trigger`, takže
 Xdebug se **musí vyvolat** (jinak se nic nestane — nejčastější chyba):
 - browser extension **„Xdebug helper"** → Debug (IDE key PHPSTORM), nebo
-- přidej do URL **`?XDEBUG_TRIGGER=1`** (např. `http://ps82.localhost/?XDEBUG_TRIGGER=1`)
+- přidej do URL **`?XDEBUG_TRIGGER=1`** (např. `https://ps82.localhost/?XDEBUG_TRIGGER=1`)
 
 Načti stránku → PhpStorm skočí na breakpoint. (CLI: `make xdebug PS=… ARGS="…"` posílá trigger sám.)
 

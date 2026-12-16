@@ -1,5 +1,5 @@
 # Sdílené dev služby pro všechny lokální stacky (ps8-docker, wp-docker): Traefik (jediný
-# vlastník hostového portu 80), Adminer a Mailpit. Vlastní compose projekt `devshared`,
+# vlastník hostových portů 80 a 443), Adminer a Mailpit. Vlastní compose projekt `devshared`,
 # takže je nahodí kterýkoli stack (`make up` / `make infra`) a druhé spuštění je no-op.
 # Soubor je ZÁMĚRNĚ identický v obou repech — při změně uprav oba.
 # Název s pomlčkou (ne `compose.shared.yml`) schválně: glob `compose.*.yml` = seznam verzí
@@ -13,10 +13,16 @@ services:
       - --providers.docker=true
       - --providers.docker.exposedByDefault=false
       - --entryPoints.web.address=:80
+      - --entryPoints.websecure.address=:443
+      # Certifikáty stacků (mkcert): každý si sem přidá vlastní <stack>.pem + <stack>.yml.
+      - --providers.file.directory=/certs
+      - --providers.file.watch=true
     ports:
       - "80:80"
+      - "443:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${HOME}/.dev-certs:/certs:ro
     networks: [dev_shared]
 
   # Databáze všech stacků na jednom místě — server se vybírá polem „server" při přihlášení

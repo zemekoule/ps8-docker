@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# HTTPS certifikát pro PS verze (mkcert) + jeho registrace pro sdílený Traefik.
+# Leží mimo repo (~/.dev-certs), protože devshared může nahodit i wp-docker; soubory jsou
+# pojmenované po stacku, aby si sousední stack mohl přidat vlastní cert bez přepsání.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
+DIR="$HOME/.dev-certs"
+NAME=ps-docker
+
+command -v mkcert >/dev/null || { echo "✗ chybí mkcert: brew install mkcert && mkcert -install"; exit 1; }
+
+domains=()
+for f in compose.*.yml; do
+  [ "$f" = "compose.base-ps.yml" ] && continue
+  domains+=("$(grep -E 'PS_DOMAIN:' "$f" | sed -E 's/.*PS_DOMAIN: *"?([^"]+)"?.*/\1/')")
+done
+
+mkdir -p "$DIR"
+mkcert -cert-file "$DIR/$NAME.pem" -key-file "$DIR/$NAME-key.pem" "${domains[@]}"
+
+cat > "$DIR/$NAME.yml" <<EOF
+tls:
+  certificates:
+    - certFile: /certs/$NAME.pem
+      keyFile: /certs/$NAME-key.pem
+EOF
+
+echo "✅ cert pro: ${domains[*]} → $DIR (Traefik ho načte sám, bez restartu)"

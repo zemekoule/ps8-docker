@@ -11,7 +11,7 @@ for f in compose.*.yml; do
   dom="$(grep -E 'PS_DOMAIN:' "$f" | sed -E 's/.*PS_DOMAIN: *"?([^"]+)"?.*/\1/')"
   mark=""; [ "$tag" = "$DEFAULT_PS" ] && mark="*"
   if [ -n "$(docker ps --filter "name=^${tag}\$" --format '{{.ID}}')" ]; then
-    state="● běží  → http://$dom"
+    state="● běží  → https://$dom"
   else
     state="○ stopnuto"
   fi
@@ -50,5 +50,5 @@ elif ! docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}
   echo "Traefik: ✗ rozbitý — není připojený k síti dev_shared (weby nepojedou)"
   echo "$traefik_fix"
 else
-  echo "Traefik: ● běží (:80)"
+  echo "Traefik: ● běží (:80, :443)"
 fi

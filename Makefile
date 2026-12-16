@@ -5,13 +5,14 @@ export
 
 PS ?= $(DEFAULT_PS)
 
-.PHONY: up build infra shared shared-down down down-all drop status logs shell shell-root mysql php xdebug check fix test test-coverage translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
+.PHONY: up certs build infra shared shared-down down down-all drop status logs shell shell-root mysql php xdebug check fix test test-coverage translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
 
-# Sdílené dev služby (Traefik na :80, Adminer, Mailpit) — vlastní projekt `devshared`,
+# Sdílené dev služby (Traefik na :80 a :443, Adminer, Mailpit) — vlastní projekt `devshared`,
 # společný s wp-docker.
 SHARED = docker compose -p devshared -f compose-shared.yml
 
 up:         ; bin/up $(PS)
+certs:      ; bin/certs                          # HTTPS cert (mkcert) pro všechny PS verze → ~/.dev-certs
 configure:  ; bin/configure $(PS) $(ARGS)        # post-install nastavení (fáze 2); ARGS="--dry-run" jen vypíše
 carriers:   ; bin/carriers $(PS) $(if $(COUNTRY),--country=$(COUNTRY)) $(if $(REFRESH),--refresh)   # výpis dostupných Zásilkovna dopravců
 build:      ; docker compose -p $(PS) -f compose.$(PS).yml build $(PS)   # rebuild image po editaci Dockerfile
