@@ -255,7 +255,8 @@ make carriers PS=ps82 REFRESH=1     # čerstvý feed
 ## HTTPS
 PS verze běží na **https** (http přesměruje PrestaShop sám). TLS ukončuje sdílený Traefik na `:443`
 certifikátem z `mkcert`; PS kontejnery dál mluví HTTP a o HTTPS ví z hlavičky `X-Forwarded-Proto`
-(Apache z ní nastaví `HTTPS=on` — `apache-https-proxy.conf`; bez toho admin PS 9 odmítne login).
+(vlastní vhost `apache-vhost.conf`: z hlavičky nastaví `HTTPS=on`, bez toho admin PS 9 odmítne login,
+a přesměrování, která skládá sám Apache — např. `/admin1234` → `/admin1234/` — posílá na https).
 - `make certs` vystaví cert pro domény všech verzí (`PS_DOMAIN` z `compose.<tag>.yml`) do
   `~/.dev-certs/` — mimo repo, protože Traefik může nahodit i `wp-docker`. `bin/setup` ho udělá sám,
   `make up` bez něj skončí s hláškou.
