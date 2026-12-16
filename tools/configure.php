@@ -303,7 +303,7 @@ function step_carriers(object $ctx): void
     }
 }
 
-/** Vytvoří PS Carrier se zónami + 0-cenovým váhovým rozsahem (cenu řeší modul jako module carrier). */
+/** Vytvoří PS Carrier se zónami + 0-cenovým váhovým rozsahem. */
 function create_ps_carrier(string $name, array $zoneIds, int $idLang): int
 {
     $c                    = new \Carrier();
@@ -313,7 +313,8 @@ function create_ps_carrier(string $name, array $zoneIds, int $idLang): int
     $c->shipping_method   = 1;
     $c->range_behavior    = 0;
     $c->need_range        = 1;
-    $c->shipping_external = 1;
+    // 0: modul cenu nepočítá a po jeho odinstalaci by s 1 zůstal dopravce bez modulu → v dev režimu 500 v košíku.
+    $c->shipping_external = 0;
     $c->is_module         = 0; // setPacketeryCarrier ho přepne na module carrier
     $c->delay             = [$idLang => 'Zásilkovna'];
     $c->add();
