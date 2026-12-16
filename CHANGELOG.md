@@ -4,6 +4,11 @@ Změny **dev stacku** (ps8-docker), novější nahoře. Stack se neverzuje, záz
 chronologické. Modul Packeta má vlastní `CHANGE_LOG.txt` ve svém repu — sem nepatří.
 
 ## 2026-12-16
+- **Dočasné instance** — `make instance-up FROM=… NAME=… MODULE=…` naklonuje verzi pod vlastním tagem
+  s modulem z worktree, `make instance-down` ji smaže, `make instance-list` je vypíše. Nejvýš 2 najednou;
+  `make down-all` je nechá běžet (i s `dev_db`).
+  Pro agenty, aby nesahali na hlavní verze. E2E má přihlášení i výstupy per verze (`.auth/admin-<PS>.json`,
+  `test-results/<PS>`, `playwright-report/<PS>`), aby si souběžné běhy nepřekážely.
 - **HTTPS** — PS verze běží na `https://<tag>.localhost`, http přesměruje PrestaShop. TLS ukončuje
   sdílený Traefik (nový entrypoint `:443`) certifikátem z `mkcert`; vystaví ho nové `make certs`
   do `~/.dev-certs/` (`bin/setup` ho udělá sám). `make up` zapíná SSL v konfiguraci PS i na existujících

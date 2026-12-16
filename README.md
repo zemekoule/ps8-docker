@@ -30,7 +30,7 @@ make status
 **Končím práci — dvě varianty:**
 - *Nejjednodušší:* prostě zavři Docker Desktop. Kontejnery mají `restart: unless-stopped`,
   takže po dalším spuštění Dockeru **naběhnou samy** — nemusíš nic spouštět.
-- *Explicitní stop (uvolní RAM hned):* `make down-all` (zastaví všechny verze + infra).
+- *Explicitní stop (uvolní RAM hned):* `make down-all` (zastaví všechny verze + infra; běžící instance agentů a jejich DB nechá).
 
 **Spouštím:**
 - *Po restartu Dockeru, když jsi nedělal `down`:* nic — naběhlo samo, ověř `make status`.
@@ -263,6 +263,28 @@ a přesměrování, která skládá sám Apache — např. `/admin1234` → `/ad
 - **Nová verze** = po přidání `compose.<tag>.yml` znovu `make certs`.
 - `make up` zapne v PS `PS_SSL_ENABLED` (a v 1.7/8 `PS_SSL_ENABLED_EVERYWHERE`) — i na už existující instalaci.
 - Adminer a Mailpit zůstávají na http (sdílené s `wp-docker`).
+
+## Dočasné instance pro agenty (`make instance-up`)
+Agent (nebo kdokoli, kdo nechce sahat na hlavní verze) si naklonuje verzi pod vlastním tagem
+`<FROM><NAME>` — kontejner, doména `<tag>.localhost` i schéma `prestashop_<tag>` mají to jméno, takže
+`make test|php|shell|logs|e2e PS=<tag>` fungují beze změny.
+```
+make instance-up FROM=ps91 NAME=foo MODULE=<kořen worktree modulového repa>   # → ps91foo
+make instance-list
+make instance-down NAME=ps91foo
+```
+- **Klon:** `src/<FROM>` jako APFS klon (okamžitě, bez místa navíc) do `instances/<tag>/`, DB dumpem;
+  přepíše doménu (`ps_shop_url`, `PS_SHOP_DOMAIN*`, `.htaccess`) a `database_name`. Data, dopravci i fixture
+  jsou z FROM. Hlavní verze se při tom jen čte.
+- **Modul** se mountuje z `MODULE` — v čerstvém worktree modulu je pro `make test` potřeba nejdřív
+  `docker exec -u www-data <tag> bash -c "cd /var/www/packetery-dev && composer install"`.
+- **Nejvýš 2 instance najednou** (RAM); třetí `instance-up` odmítne (dva souběžné starty o poslední místo
+  odmítne oba — stačí zkusit znovu). Selhání uprostřed `instance-up` rozpracovanou instanci uklidí.
+- **E2E** drží přihlášení i výstupy per verze (`.auth/admin-<PS>.json`, `test-results/<PS>`,
+  `playwright-report/<PS>`), takže běhy proti různým instancím si nepřekáží.
+- `instance-down` smaže kontejner, schéma, `instances/<tag>` i cert; na hlavní verzi odmítne sáhnout.
+- `make down-all` instance nechá běžet a s nimi i `dev_db` — agentovi práci neutne.
+- `make configure|carriers|api-stage|dev` s instancemi nefungují (hledají `compose.<tag>.yml`) — konfigurace se dědí z FROM.
 
 ## Souběh s dalšími dev stacky
 Traefik, Adminer a Mailpit nežijí v `docker-compose.yml` tohoto stacku, ale v

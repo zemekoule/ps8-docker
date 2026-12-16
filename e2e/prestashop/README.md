@@ -71,7 +71,7 @@ make e2e ARGS="cleanup"
 e2e/prestashop/
 ├── playwright.config.ts        # workers=1, retries=0, baseURL z .env
 ├── tests/
-│   ├── auth.setup.ts           # login → uloží session (.auth/, sdílí se napříč testy)
+│   ├── auth.setup.ts           # login → uloží session (.auth/admin-<PS>.json, sdílí se napříč testy)
 │   ├── packet-submit-flow.spec.ts   # hlavní flow: podání + zrušení zásilky
 │   └── cleanup.spec.ts         # ruční záchranný úklid zbylé zásilky
 └── helpers/
