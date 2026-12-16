@@ -6,7 +6,7 @@ import dotenv from 'dotenv';
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 // Verze PS, proti které testujeme. `PS=ps91 make e2e` přepíše; jinak DEFAULT_PS z .env.
-const ps = process.env.PS || process.env.DEFAULT_PS || 'ps82';
+const ps = process.env.PS || process.env.DEFAULT_PS || 'ps91';
 
 /**
  * Veškerá konfigurace přes env → přechod host↔Docker je jen jiné env, ne změna kódu
