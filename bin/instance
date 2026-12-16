@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Dočasná PS instance pro agenta: klon hlavní verze (soubory + DB) pod vlastním tagem, s modulem
+# z worktree agenta. Hlavních verzí (compose.<tag>.yml) se dotýká jen čtením.
+#   bin/instance up <from> <name> <module-repo-path>
+#   bin/instance down <tag>
+#   bin/instance list
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Data instancí patří do hlavního checkoutu — worktree, ze kterého se skript spouští, zmizí dřív.
+MAIN="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")"
+INSTANCES="$MAIN/instances"
+CERTS="$HOME/.dev-certs"
+LIMIT=2
+DB="docker exec dev_db mariadb -u root -pasdf"
+
+die() { echo "✗ $*" >&2; exit 1; }
+
+# Rozpracovaná instance by držela slot limitu a schéma v dev_db — uklidit ji hned.
+up_failed() {
+  echo "▸ instance-up selhal — uklízím rozpracovanou instanci $1" >&2
+  instance_down "$1" >&2 || true
+}
+
+instance_up() {
+  local from="${1:-}" name="${2:-}" module="${3:-}"
+  [ -n "$from" ] && [ -n "$name" ] && [ -n "$module" ] \
+    || die "usage: make instance-up FROM=ps91 NAME=foo MODULE=<cesta k worktree modulového repa>"
+  [ -f "$MAIN/compose.$from.yml" ] || die "neznámá verze: $from"
+  [[ "$name" =~ ^[a-z0-9]+$ ]] || die "NAME smí obsahovat jen a-z a 0-9 (je součástí domény i jména DB)"
+  local tag="$from$name"
+  [ -f "$MAIN/compose.$tag.yml" ] && die "$tag je hlavní verze, ne instance"
+  module="$(cd "$module" 2>/dev/null && pwd)" || die "MODULE neexistuje"
+  [ -f "$module/packetery/packetery.php" ] || die "MODULE musí být kořen modulového repa (s packetery/packetery.php)"
+  docker image inspect "$from-$from" >/dev/null 2>&1 || die "chybí image $from-$from — nahoď nejdřív make up PS=$from"
+
+  local dir="$INSTANCES/$tag" from_domain="$from.localhost" domain="$tag.localhost"
+  mkdir -p "$INSTANCES"
+  # mkdir bez -p = atomická rezervace slotu; souběžní agenti se pak spočítají správně.
+  mkdir "$dir" 2>/dev/null || die "instance $tag už existuje (make instance-down NAME=$tag)"
+  trap "up_failed '$tag'" EXIT
+  local count
+  count="$(find "$INSTANCES" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+  [ "$count" -le "$LIMIT" ] || die "limit $LIMIT instancí je vyčerpaný (make instance-list) — počkej, až některá skončí"
+
+  echo "▸ soubory: klon src/$from (APFS)"
+  cp -c -R "$MAIN/src/$from" "$dir/src"
+  rm -rf "$dir/src/var/cache"/*
+  sed -i '' "s#$from_domain#$domain#g" "$dir/src/.htaccess"
+  local params="$dir/src/app/config/parameters.php"
+  sed -i '' "s#'database_name' => 'prestashop_$from'#'database_name' => 'prestashop_$tag'#" "$params"
+  # Bez přepisu by instance zapisovala do DB hlavní verze.
+  grep -q "'database_name' => 'prestashop_$tag'" "$params" || die "nepodařilo se přepsat database_name v $params"
+
+  echo "▸ DB: prestashop_$from → prestashop_$tag"
+  $DB -e "CREATE DATABASE \`prestashop_$tag\`"
+  docker exec dev_db bash -o pipefail -c "mariadb-dump -u root -pasdf prestashop_$from | mariadb -u root -pasdf prestashop_$tag"
+  $DB "prestashop_$tag" -e "
+    UPDATE ps_shop_url SET domain='$domain', domain_ssl='$domain';
+    UPDATE ps_configuration SET value='$domain' WHERE name IN ('PS_SHOP_DOMAIN','PS_SHOP_DOMAIN_SSL');"
+
+  echo "▸ cert: $domain"
+  mkcert -cert-file "$CERTS/$tag.pem" -key-file "$CERTS/$tag-key.pem" "$domain" 2>/dev/null || die "mkcert selhal (brew install mkcert && mkcert -install)"
+  cat > "$CERTS/$tag.yml" <<EOF
+tls:
+  certificates:
+    - certFile: /certs/$tag.pem
+      keyFile: /certs/$tag-key.pem
+EOF
+
+  # Rozšiřuje šablonu (ne compose.<from>.yml) — ta nese Traefik routery hlavní verze, které by se zdědily.
+  # Cesty jsou absolutní a volumes se stejným cílem šablonu přebijí.
+  cat > "$dir/compose.yml" <<EOF
+services:
+  $tag:
+    extends:
+      file: $MAIN/compose.base-ps.yml
+      service: ps-template
+    image: $from-$from
+    container_name: $tag
+    environment:
+      DB_NAME: prestashop_$tag
+      PS_DOMAIN: $domain
+      PS_INSTALL_AUTO: 0
+    volumes:
+      - $dir/src:/var/www/html
+      - $module/packetery:/var/www/html/modules/packetery
+      - $module:/var/www/packetery-dev
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dev_shared"
+      - "traefik.http.routers.$tag.rule=Host(\`$domain\`)"
+      - "traefik.http.routers.$tag.entryPoints=web"
+      - "traefik.http.routers.$tag-https.rule=Host(\`$domain\`)"
+      - "traefik.http.routers.$tag-https.entryPoints=websecure"
+      - "traefik.http.routers.$tag-https.tls=true"
+      - "traefik.http.services.$tag.loadbalancer.server.port=80"
+    networks: [prestashop_network, dev_shared]
+
+networks:
+  prestashop_network:
+    external: true
+  dev_shared:
+    external: true
+EOF
+
+  echo "▸ start $tag"
+  docker compose -p "$tag" --project-directory "$MAIN" -f "$dir/compose.yml" up -d --no-build "$tag"
+  trap - EXIT
+
+  local code=000
+  for _ in $(seq 1 30); do
+    code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$domain:443:127.0.0.1" "https://$domain/" || echo 000)"
+    case "$code" in 2*|3*) break;; esac
+    sleep 1
+  done
+  echo ""
+  echo "✅ $tag (HTTP $code) → https://$domain   modul: $module"
+  echo "   příkazy: make test|php|shell|logs|e2e PS=$tag   úklid: make instance-down NAME=$tag"
+}
+
+instance_down() {
+  local tag="${1:-}"
+  [ -n "$tag" ] || die "usage: make instance-down NAME=<tag>"
+  [[ "$tag" =~ ^[a-z0-9]+$ ]] || die "neplatný tag: $tag"
+  [ -f "$MAIN/compose.$tag.yml" ] && die "$tag je hlavní verze, ne instance — nesahám na ni"
+  local dir="$INSTANCES/$tag"
+  [ -d "$dir" ] || die "instance $tag neexistuje (make instance-list)"
+
+  [ -f "$dir/compose.yml" ] && docker compose -p "$tag" --project-directory "$MAIN" -f "$dir/compose.yml" down
+  $DB -e "DROP DATABASE IF EXISTS \`prestashop_$tag\`"
+  rm -f "$CERTS/$tag.pem" "$CERTS/$tag-key.pem" "$CERTS/$tag.yml"
+  rm -rf "$dir"
+  echo "✅ instance $tag smazaná"
+}
+
+instance_list() {
+  local found=0
+  for dir in "$INSTANCES"/*/; do
+    [ -d "$dir" ] || continue
+    found=1
+    local tag state module
+    tag="$(basename "$dir")"
+    if [ -n "$(docker ps --filter "name=^${tag}\$" --format '{{.ID}}')" ]; then state="● běží"; else state="○ stojí"; fi
+    module="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/www/packetery-dev"}}{{.Source}}{{end}}{{end}}' "$tag" 2>/dev/null || echo '?')"
+    printf "  %-14s %s  https://%s.localhost  modul: %s  (od %s)\n" \
+      "$tag" "$state" "$tag" "$module" "$(stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$dir")"
+  done
+  [ "$found" = 1 ] || echo "  žádné instance"
+  echo "  (limit $LIMIT)"
+}
+
+case "${1:-}" in
+  up)   shift; instance_up "$@" ;;
+  down) shift; instance_down "$@" ;;
+  list) instance_list ;;
+  *)    die "usage: bin/instance up|down|list" ;;
+esac

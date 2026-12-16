@@ -32,4 +32,4 @@ export const config = {
 export const adminBaseUrl = `${config.baseURL}/${config.adminFolder}`;
 
 // Uložený přihlášený stav (vytváří auth.setup.ts, sdílí playwright.config + teardown).
-export const authFile = path.resolve(__dirname, '../.auth/admin.json');
+export const authFile = path.resolve(__dirname, `../.auth/admin-${config.ps}.json`);

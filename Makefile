@@ -5,7 +5,7 @@ export
 
 PS ?= $(DEFAULT_PS)
 
-.PHONY: up certs build infra shared shared-down down down-all drop status logs shell shell-root mysql php xdebug check fix test test-coverage translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
+.PHONY: up certs instance-up instance-down instance-list build infra shared shared-down down down-all drop status logs shell shell-root mysql php xdebug check fix test test-coverage translations configure carriers api-stage api-prod dev-on dev-off dev-status au-new-version au-requirements au-modules au-backups ps-upgrade e2e e2e-install e2e-report
 
 # Sdílené dev služby (Traefik na :80 a :443, Adminer, Mailpit) — vlastní projekt `devshared`,
 # společný s wp-docker.
@@ -13,6 +13,14 @@ SHARED = docker compose -p devshared -f compose-shared.yml
 
 up:         ; bin/up $(PS)
 certs:      ; bin/certs                          # HTTPS cert (mkcert) pro všechny PS verze → ~/.dev-certs
+
+# Dočasná instance pro agenta (klon verze FROM, modul z MODULE); nejvýš 2 najednou.
+#   make instance-up FROM=ps91 NAME=foo MODULE=<kořen worktree modulového repa>   → tag ps91foo
+#   make instance-down NAME=ps91foo
+instance-up:   ; bin/instance up $(FROM) $(NAME) $(MODULE)
+instance-down: ; bin/instance down $(NAME)
+instance-list: ; bin/instance list
+
 configure:  ; bin/configure $(PS) $(ARGS)        # post-install nastavení (fáze 2); ARGS="--dry-run" jen vypíše
 carriers:   ; bin/carriers $(PS) $(if $(COUNTRY),--country=$(COUNTRY)) $(if $(REFRESH),--refresh)   # výpis dostupných Zásilkovna dopravců
 build:      ; docker compose -p $(PS) -f compose.$(PS).yml build $(PS)   # rebuild image po editaci Dockerfile
@@ -90,9 +98,9 @@ e2e-install:
 # Otevře HTML report z posledního běhu v prohlížeči.
 e2e-report:
 	@cd e2e/prestashop && export NVM_DIR="$$HOME/.nvm" && . "$$NVM_DIR/nvm.sh" && nvm use >/dev/null && \
-	  npx playwright show-report
+	  npx playwright show-report playwright-report/$(PS)
 
-# Shodí všechny běžící verze (každá vlastní projekt) + infra. Sdílené služby shodí taky, ale
+# Shodí všechny běžící verze (každá vlastní projekt) + infra; instance agentů nechá a s nimi i DB. Sdílené služby shodí taky, ale
 # jen když v síti dev_shared nezbyl kontejner jiného stacku (jinak by odstřihly wp-docker).
 down-all:
 	@for f in compose.*.yml; do \
@@ -101,7 +109,15 @@ down-all:
 	  [ -z "$$(docker ps -aq --filter label=com.docker.compose.project=$$tag)" ] && continue; \
 	  docker compose -p "$$tag" -f "$$f" down; \
 	done
-	@docker compose down
+	@running=""; for d in instances/*/; do \
+	  [ -d "$$d" ] || continue; tag="$$(basename "$$d")"; \
+	  [ -n "$$(docker ps -q --filter "name=^$$tag\$$")" ] && running="$$running $$tag"; \
+	done; \
+	if [ -n "$$running" ]; then \
+	  echo "▸ DB běží dál — používají ji instance agentů:$$running (make instance-list)"; \
+	else \
+	  docker compose down; \
+	fi
 	@if [ -z "$$(docker ps --filter network=dev_shared \
 	              --format '{{.Label "com.docker.compose.project"}}' | grep -v '^devshared$$')" ]; then \
 	  $(SHARED) down; \
