@@ -9,7 +9,7 @@ výsledek v UI i v databázi. Běží na hostu proti běžícímu dev stacku.
 
 ## První spuštění
 
-Předpoklad: dev stack běží (`make up PS=ps82`) a fixture objednávka existuje
+Předpoklad: dev stack běží (`make up PS=ps91`) a fixture objednávka existuje
 (viz [Fixture](#fixture)).
 
 ```bash
@@ -40,8 +40,8 @@ Testy potřebují objednávku s Packeta carrierem. Default je **objednávka #7**
 (carrier „výdejní místa"). Na čerstvé instalaci ji nelze „najít" — je nutné ji
 jednorázově připravit. **Po každém `make drop` + `make up` se příprava opakuje.**
 
-1. **Carrier** — `make configure PS=ps82` (Phase 2 engine nakonfiguruje Packeta dopravce).
-2. **Objednávka** — přes frontend (`https://ps82.localhost`) projdi checkout s Packeta
+1. **Carrier** — `make configure PS=ps91` (Phase 2 engine nakonfiguruje Packeta dopravce).
+2. **Objednávka** — přes frontend (`https://ps91.localhost`) projdi checkout s Packeta
    dopravcem a dokonči objednávku; nebo použij existující.
 3. **Zjisti `id_order`** a buď použij #7, nebo nastav `FIXTURE_ORDER_ID`:
    ```bash
@@ -87,4 +87,4 @@ e2e/prestashop/
 - **Runtime = host.** Docker runtime (oficiální Playwright image) je pravděpodobný
   cílový stav pro CI — config je proto env-driven a `make e2e` je fasáda, aby byl
   přechod izolovaná změna. Viz plán R7.
-- Zatím **jen `ps82`** a jeden flow (PoC). Multi-verze a další flows = další krok.
+- Suite běží **jen na PS 9 (`ps91`)**. Starší verze se pokrývají ručním kolem, ne version-maticí v suite.
