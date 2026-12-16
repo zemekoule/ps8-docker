@@ -41,7 +41,7 @@ Testy potřebují objednávku s Packeta carrierem. Default je **objednávka #7**
 jednorázově připravit. **Po každém `make drop` + `make up` se příprava opakuje.**
 
 1. **Carrier** — `make configure PS=ps82` (Phase 2 engine nakonfiguruje Packeta dopravce).
-2. **Objednávka** — přes frontend (`http://ps82.localhost`) projdi checkout s Packeta
+2. **Objednávka** — přes frontend (`https://ps82.localhost`) projdi checkout s Packeta
    dopravcem a dokonči objednávku; nebo použij existující.
 3. **Zjisti `id_order`** a buď použij #7, nebo nastav `FIXTURE_ORDER_ID`:
    ```bash
