@@ -110,14 +110,15 @@ EOF
 
   echo "▸ start $tag"
   docker compose -p "$tag" --project-directory "$MAIN" -f "$dir/compose.yml" up -d --no-build "$tag"
-  trap - EXIT
 
   local code=000
   for _ in $(seq 1 30); do
-    code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$domain:443:127.0.0.1" "https://$domain/" || echo 000)"
+    code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$domain:443:127.0.0.1" "https://$domain/" || true)"
     case "$code" in 2*|3*) break;; esac
     sleep 1
   done
+  case "$code" in 2*|3*) ;; *) die "$tag nenaběhla — https://$domain ani po 30 pokusech nevrací 2xx/3xx (poslední HTTP $code)";; esac
+  trap - EXIT
   echo ""
   echo "✅ $tag (HTTP $code) → https://$domain   modul: $module"
   echo "   příkazy: make test|php|shell|logs|e2e PS=$tag   úklid: make instance-down NAME=$tag"
