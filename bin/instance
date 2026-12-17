@@ -32,6 +32,11 @@ instance_up() {
   module="$(cd "$module" 2>/dev/null && pwd)" || die "MODULE neexistuje"
   [ -f "$module/packetery/packetery.php" ] || die "MODULE musí být kořen modulového repa (s packetery/packetery.php)"
   docker image inspect "$from-$from" >/dev/null 2>&1 || die "chybí image $from-$from — nahoď nejdřív make up PS=$from"
+  # Musí padnout před nastavením úklidového trapu — ten by cizí DB dropnul.
+  local existing
+  existing="$($DB -N -e "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'prestashop_$tag'")"
+  [ -z "$existing" ] \
+    || die "DB prestashop_$tag už existuje — nesahám na ni (je-li to běžící instance: make instance-down NAME=$tag)"
 
   local dir="$INSTANCES/$tag" from_domain="$from.localhost" domain="$tag.localhost"
   mkdir -p "$INSTANCES"
