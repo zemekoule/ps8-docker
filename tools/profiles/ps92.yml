@@ -1,0 +1,9 @@
+# Odchylky pro ps92 (PS 9.2.x classic) — override nad base.yml.
+# Multistore: výchozí obchod (CZ, CZK) + obchody níže. Zakládá je krok `shops` (idempotentně dle názvu),
+# kopií dat z výchozího obchodu; URL = doména výchozího obchodu + virtual_uri.
+shops:
+  - name: "ps92 SK"
+    virtual_uri: sk
+    country: SK
+    currency: EUR
+    conversion_rate: 0.04   # 1 CZK → EUR (výchozí měna instalace); přepočte i ceny produktů v obchodě

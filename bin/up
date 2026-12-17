@@ -48,6 +48,17 @@ for i in $(seq 1 90); do
   sleep 2
 done
 
+# PS 9.2 CLI instalace tady končí chybou na `assets:install admin-dev`, takže nedoběhne ani úklid
+# install/ a install.lock. Dokončit ručně — jen po té konkrétní chybě, lock jinak drží i běžící instalace.
+if [ -f "src/$TAG/install.lock" ] && docker logs "$TAG" 2>&1 | grep "Failed to install bundle assets" >/dev/null; then
+  echo "▸ dokončuji instalaci (assets adminu, úklid install/)"
+  if docker exec -u www-data -w /var/www/html "$TAG" php bin/console assets:install "$ADMIN" --symlink >/dev/null 2>&1; then
+    rm -rf "src/$TAG/install" "src/$TAG/install.lock"
+  else
+    echo "⚠ assets:install selhal — admin nemá skripty; install.lock zůstává, další make up to zkusí znovu"
+  fi
+fi
+
 # readiness HTTPS přes Traefik (--resolve, bez závislosti na *.localhost DNS).
 # Polluje, dokud Traefik nezaregistruje route (2xx/3xx) — ne přechodné 404.
 code=000
@@ -59,12 +70,13 @@ done
 # Název obchodu = tag (PS_SHOP_NAME z fragmentu). Rozliší verze v Mailpitu —
 # subjekt mailů má tvar "… [<shop_name>]". Base entrypoint --name nenastavuje,
 # proto ho dopisujeme tady. Idempotentní: zapíše jen když se liší (čerstvý install),
-# jinak no-op. Nekritické — chyba neshodí up.
+# jinak no-op. Jen globální hodnota — další obchody multistore (ps92) mají vlastní název.
+# Nekritické — chyba neshodí up.
 DB_PREFIX="$(docker exec "$TAG" printenv DB_PREFIX 2>/dev/null || echo ps_)"
 SHOP_NAME="$(docker exec "$TAG" printenv PS_SHOP_NAME 2>/dev/null || true)"
 if [ -n "$SHOP_NAME" ]; then
   if docker exec dev_db mariadb -u root -pasdf "$DB_NAME" -e \
-       "UPDATE ${DB_PREFIX}configuration SET value='${SHOP_NAME}' WHERE name='PS_SHOP_NAME' AND value<>'${SHOP_NAME}';" 2>/dev/null; then
+       "UPDATE ${DB_PREFIX}configuration SET value='${SHOP_NAME}' WHERE name='PS_SHOP_NAME' AND id_shop IS NULL AND id_shop_group IS NULL AND value<>'${SHOP_NAME}';" 2>/dev/null; then
     echo "▸ název obchodu: $SHOP_NAME"
   else
     echo "⚠ název obchodu se nepodařilo nastavit (nekritické)"
