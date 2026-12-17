@@ -10,8 +10,12 @@ DEFAULT_PS="$(grep -E '^DEFAULT_PS=' .env | cut -d= -f2)"
 [ "$TAG" = "$DEFAULT_PS" ] && { echo "✗ $TAG je primární verze (DEFAULT_PS) — drop odmítnut."; exit 1; }
 [ -f "compose.$TAG.yml" ] || { echo "✗ neznámá verze: compose.$TAG.yml"; exit 1; }
 
+# Soubory se mažou až po úspěšném úklidu v Dockeru, jinak by zbylo schéma a image bez src/.
+docker info >/dev/null 2>&1 || { echo "✗ docker info selhal — drop odmítnut, nic jsem nesmazal."; exit 1; }
+[ "$(docker inspect -f '{{.State.Running}}' dev_db 2>/dev/null)" = true ] || { echo "✗ dev_db neběží (make up) — drop odmítnut, nic jsem nesmazal."; exit 1; }
+
 echo "🔴 drop $TAG — kontejner+image, schéma prestashop_$TAG, ./src/$TAG"
-docker compose -p "$TAG" -f "compose.$TAG.yml" down --rmi local 2>/dev/null || true
-docker exec dev_db mariadb -u root -pasdf -e "DROP DATABASE IF EXISTS prestashop_$TAG;" 2>/dev/null || true
+docker compose -p "$TAG" -f "compose.$TAG.yml" down --rmi local || { echo "✗ docker compose down selhal — schéma ani src/$TAG jsem nemazal."; exit 1; }
+docker exec dev_db mariadb -u root -pasdf -e "DROP DATABASE IF EXISTS prestashop_$TAG;" || { echo "✗ smazání schématu prestashop_$TAG selhalo — src/$TAG jsem nemazal."; exit 1; }
 rm -rf "src/$TAG"
 echo "✓ $TAG odstraněna (fragment compose.$TAG.yml ponechán)."
