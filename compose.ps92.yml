@@ -1,0 +1,41 @@
+# Verze ps92 = PrestaShop 9.2.1 classic, multistore (obchody založí make configure z profilu ps92).
+# PS_ZIP_URL čte bin/download pro populaci ./src/ps92 (host-side, ne kontejner).
+# Přepisuje build na php85 image + xdebug 3.5 (template míří na php81/3.4.5). Důvod: PS 9.x
+# doporučuje PHP 8.5 a unit testy modulu (PHPUnit 12) vyžadují PHP 8.3+.
+services:
+  ps92:
+    extends:
+      file: compose.base-ps.yml
+      service: ps-template
+    container_name: ps92
+    build:
+      context: ./images/php85
+      args:
+        PHP_BASE_TAG: 8.5-apache
+        XDEBUG_VERSION: 3.5.0
+    environment:
+      DB_NAME: prestashop_ps92
+      PS_DOMAIN: ps92.localhost
+      PS_VERSION: "9.2.1-6.1"
+      PS_ZIP_URL: "https://api.prestashop-project.org/assets/prestashop-classic/9.2.1-6.1/prestashop.zip"
+      PHP_IDE_CONFIG: "serverName=ps92.local"
+      PS_SHOP_NAME: ps92             # název obchodu → rozlišení verzí v Mailpitu (subjekt "… [ps92]"); aplikuje bin/up
+    volumes:
+      - ./src/ps92:/var/www/html
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dev_shared"
+      - "traefik.http.routers.ps92.rule=Host(`ps92.localhost`)"
+      - "traefik.http.routers.ps92.entryPoints=web"
+      - "traefik.http.routers.ps92-https.rule=Host(`ps92.localhost`)"
+      - "traefik.http.routers.ps92-https.entryPoints=websecure"
+      - "traefik.http.routers.ps92-https.tls=true"
+      - "traefik.http.services.ps92.loadbalancer.server.port=80"
+    networks: [prestashop_network, dev_shared]
+
+# Viz compose.ps82.yml — per-verze projekt nad sdílenými external sítěmi (infra + proxy).
+networks:
+  prestashop_network:
+    external: true
+  dev_shared:
+    external: true

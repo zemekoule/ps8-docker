@@ -1,7 +1,7 @@
 # PrestaShop multi-verze dev stack
 
 Dev prostředí pro vývoj modulu **Packeta** proti více verzím PrestaShopu současně
-(PS 8.2.x + PS 9.1.x na startu). Jeden checkout modulu sdílený do všech verzí,
+(PS 1.7.8, 8.2.x, 9.1.x a 9.2.x jako multistore). Jeden checkout modulu sdílený do všech verzí,
 vlastní MariaDB se schématem per verze.
 
 Traefik, Adminer a Mailpit jsou **sdílené se sousedními dev stacky** (`wp-docker`) — proto může
@@ -47,7 +47,8 @@ make status
 > `make up` bez argumentu zvedne **jen primární** verzi — ostatní si nahoď ručně.
 
 ## Verze
-Verze = krátký tag `ps<major><minor>` (`ps82` = PS 8.2.x, `ps91` = PS 9.1.x classic).
+Verze = krátký tag `ps<major><minor>` (`ps82` = PS 8.2.x, `ps91` = PS 9.1.x classic, `ps92` = PS 9.2.x
+classic jako **multistore** — viz [Multistore (ps92)](#multistore-ps92)).
 Každá verze je jeden soubor `compose.<tag>.yml` (plná verze + ZIP URL + doména jsou data v něm).
 Primární verze je v `.env` (`DEFAULT_PS`).
 
@@ -202,7 +203,7 @@ Platí pro **veškerou** SOAP komunikaci modulu naráz. `api-prod` jen smaže ov
 vrátí do původního stavu.
 
 ## Konfigurace modulu (`make configure`)
-Čerstvě nainstalovaná verze má modul aktivní, ale **nenastavený** — chybí Packeta
+Čerstvě nainstalovaná verze má modul aktivní (když chybí, `make configure` ho nainstaluje), ale **nenastavený** — chybí Packeta
 API přihlášení (heslo, eshop id) i dopravci, a shop nese **demo data z instalace**
 (spousta zemí/zón, ukázkové produkty). `make configure` to srovná do stavu vhodného
 pro testování modulu — idempotentně, přes veřejné API PrestaShopu (žádný raw SQL),
@@ -221,7 +222,8 @@ make configure PS=ps82
 make configure PS=ps82 ARGS="--dry-run"   # jen vypíše, co by udělal (nic nezmění)
 ```
 
-Co engine nastaví (pořadí = závislosti):
+Co engine nastaví (pořadí = závislosti; vše v kontextu „všechny obchody“):
+- **shops** — jen když je v profilu (ps92): zapne multistore a založí další obchody, viz níže
 - **module-essentials** — API heslo, eshop id, povolené COD platby
 - **locations** — sřízne zóny/země na profil (CZ, SK); ostatní demo země deaktivuje *(enforce exact set)*
 - **carriers** — stáhne dostupné Zásilkovna dopravce (cron) + přidá PS dopravce s mapováním *(aditivní dle `packeta_id`)*
@@ -234,6 +236,18 @@ Cílový stav je deklarativní YAML v `tools/profiles/`:
 
 Listy zón/zemí/produktů jsou **„enforce exact set"** (co je v profilu = cílový stav,
 zbytek se srovná). **Dopravci jsou výjimka — aditivní** (přidáváš postupně dle `packeta_id`).
+
+### Multistore (ps92)
+`tools/profiles/ps92.yml` deklaruje druhý obchod `ps92 SK` — `https://ps92.localhost/sk/` (stejná doména,
+virtuální cesta), výchozí země SK, měna EUR. Krok **shops** ho založí kopií dat z výchozího obchodu (jako
+admin), přidá EUR a povolí ji platebním modulům. Idempotentní dle názvu obchodu. Nastavení modulu, dopravci
+a produkty jsou globální / v obou obchodech; per-shop odchylky profil zatím neumí.
+```
+make up PS=ps92 && make configure PS=ps92
+```
+- PS 9.2 instaluje téma **hummingbird** a jeho checkout má jiné popisky tlačítek než 9.1 — e2e suite
+  (psaná na ps91) na ps92 zatím neprojde.
+- Admin: přepínač obchodu vlevo nahoře (výchozí obchod se v něm jmenuje „PrestaShop“).
 
 ### `make carriers` — discovery dopravců
 Vypíše dostupné Zásilkovna dopravce (read-only) — odsud bereš `packeta_id` do profilu:

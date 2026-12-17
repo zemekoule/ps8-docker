@@ -11,7 +11,23 @@ docker ps --filter "name=^${TAG}\$" --format '{{.ID}}' | grep -q . || { echo "�
 # secrets z .env (gitignored)
 set -a; [ -f .env ] && . ./.env; set +a
 
-docker exec \
+# Čerstvá verze: modul nainstalovat (configure ho potřebuje). Jako www-data, ať cache nepatří rootovi.
+DB_NAME="$(docker exec "$TAG" printenv DB_NAME)"
+DB_PREFIX="$(docker exec "$TAG" printenv DB_PREFIX 2>/dev/null || echo ps_)"
+installed="$(docker exec dev_db mariadb -u root -pasdf "$DB_NAME" -N -e \
+  "SELECT COUNT(*) FROM ${DB_PREFIX}module WHERE name='packetery'")" \
+  || { echo "✗ nepodařilo se zjistit, jestli je modul nainstalovaný (DB $DB_NAME)"; exit 1; }
+if [ "$installed" = 0 ]; then
+  if [[ " $* " == *" --dry-run "* ]]; then
+    echo "▸ dry-run: modul packetery není nainstalovaný — configure by ho nainstaloval, zbytek bez něj nanečisto neprojde"
+    exit 0
+  fi
+  echo "▸ instaluji modul packetery"
+  docker exec -u www-data -w /var/www/html "$TAG" php bin/console prestashop:module install packetery
+fi
+
+# Jako www-data: configure může bootnout Symfony kernel a psát .htaccess — cache ani soubory nesmí patřit rootovi.
+docker exec -u www-data \
   -e PACKETERY_APIPASS="${PACKETERY_APIPASS:-}" \
   -e PACKETERY_ESHOP_ID="${PACKETERY_ESHOP_ID:-}" \
   -e PS_TAG="$TAG" \

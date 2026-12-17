@@ -3,6 +3,14 @@
 Změny **dev stacku** (ps8-docker), novější nahoře. Stack se neverzuje, záznamy jsou
 chronologické. Modul Packeta má vlastní `CHANGE_LOG.txt` ve svém repu — sem nepatří.
 
+## 2026-12-17
+- **ps92 = PS 9.2.1 jako multistore** — obchody `ps92` (CZ, CZK) a `ps92 SK` (`/sk/`, SK, EUR). Druhý obchod
+  zakládá `make configure` z profilu (nový krok `shops`).
+- `make configure` nainstaluje modul, když chybí, a běží v kontextu všech obchodů. Oprava: na čerstvé instalaci
+  dostával dopravce „výdejní místa“ právě smazané zóny (cache `Zone::getZones`), takže nebyl nikde dostupný.
+- `make up` dokončí instalaci PS 9.2 (padá na `assets:install admin-dev` → admin bez `bundles/`, zůstane
+  `install/`), název obchodu zapisuje jen do globální hodnoty.
+
 ## 2026-12-16
 - **Dočasné instance** — `make instance-up FROM=… NAME=… MODULE=…` naklonuje verzi pod vlastním tagem
   s modulem z worktree, `make instance-down` ji smaže, `make instance-list` je vypíše. Nejvýš 2 najednou;

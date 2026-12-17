@@ -28,6 +28,8 @@ echo "=== configure: $tag" . ($dryRun ? " (dry-run)" : "") . " ===\n";
 /* ---- 1-2. Boot PrestaShop + modulový DI (sdílený bootstrap) ---------------- */
 [$module, $di] = require __DIR__ . '/_bootstrap.php';
 echo "▸ PS bootnut: " . _PS_VERSION_ . "\n";
+// Nastavení modulu globálně, nové dopravce a produkty do všech obchodů (multistore ps92).
+\Shop::setContext(\Shop::CONTEXT_ALL);
 echo "▸ modulový DI: " . get_class($di) . "\n";
 
 /* ---- 3. Profil (base ← per-verze override) -------------------------------- */
@@ -54,6 +56,7 @@ $ctx = (object) [
 /* ---- 6. Dispatch kroků (pořadí = DAG závislostí) -------------------------- */
 // Každý krok = [název => callable(ctx)]. Doplní se v F2-2..F2-5.
 $steps = [
+    'shops'             => 'step_shops', // multistore: další obchody z profilu (jen ps92); běží první, ať je ostatní kroky vidí
     'module-essentials' => 'step_module_essentials', // F2-2: API heslo, eshop id, COD platby
     'locations'         => 'step_locations', // F2-3: zóny → země (enforce exact set)
     'carriers'          => 'step_carriers', // F2-4: PS dopravci → cron download → přiřazení
@@ -80,6 +83,201 @@ echo $failed ? "✗ configure: $failed krok(ů) selhalo\n" : "✓ configure hoto
 exit($failed ? 1 : 0);
 
 /* ============================ kroky ======================================== */
+
+/**
+ * Multistore: zapne ho a idempotentně (dle názvu) založí obchody z profilu — kopie dat z výchozího
+ * obchodu jako v adminu, URL s virtuální cestou na doméně výchozího obchodu, výchozí země a měna obchodu.
+ */
+function step_shops(object $ctx): void
+{
+    $declared = $ctx->profile['shops'] ?? [];
+    if (!$declared) {
+        echo "    shops: profil prázdný, přeskočeno\n";
+        return;
+    }
+    $defaultId  = (int) \Configuration::get('PS_SHOP_DEFAULT');
+    $default    = new \Shop($defaultId);
+    $defaultUrl = new \ShopUrl((int) \Db::getInstance()->getValue(
+        'SELECT id_shop_url FROM `' . _DB_PREFIX_ . 'shop_url` WHERE id_shop = ' . $defaultId . ' AND main = 1'
+    ));
+
+    // Testovací zákazník z profilu se má přihlásit do všech obchodů skupiny.
+    $group = new \ShopGroup((int) $default->id_shop_group);
+    if (!$group->share_customer) {
+        if (!$ctx->dryRun) {
+            $group->share_customer = 1;
+            $group->update();
+        }
+        echo "    zákazníci sdílení ve skupině '{$group->name}'\n";
+    }
+
+    if (!\Configuration::get('PS_MULTISHOP_FEATURE_ACTIVE')) {
+        if (!$ctx->dryRun) {
+            \Configuration::updateGlobalValue('PS_MULTISHOP_FEATURE_ACTIVE', 1);
+            // Shop drží isFeatureActive() z bootu — bez resetu by per-shop zápisy níž šly do globálních hodnot.
+            \Shop::resetStaticCache();
+        }
+        echo "    multistore zapnut\n";
+    }
+
+    foreach ($declared as $cfg) {
+        $name   = (string) $cfg['name'];
+        $shopId = (int) \Shop::getIdByName($name);
+        if ($shopId) {
+            echo "    obchod '$name' už existuje (#$shopId)\n";
+            if ($ctx->dryRun) {
+                continue;
+            }
+        } elseif ($ctx->dryRun) {
+            echo "    + obchod '$name' → /{$cfg['virtual_uri']}/\n";
+            continue;
+        } else {
+            $shop                = new \Shop();
+            $shop->name          = $name;
+            $shop->id_shop_group = (int) $default->id_shop_group;
+            $shop->id_category   = (int) $default->id_category;
+            $shop->theme_name    = $default->theme_name;
+            $shop->active        = 1;
+            if (!$shop->add()) {
+                throw new \RuntimeException("obchod '$name' se nepodařilo založit");
+            }
+            $shopId = (int) $shop->id;
+
+            // Napůl zkopírovaný obchod by další běh už jen přeskočil (existuje dle názvu) — raději ho smazat.
+            try {
+                // copyShopData čte Tools::getValue('categoryBox') a count(false) by v PHP 8 spadl.
+                $_POST['categoryBox'] = [];
+                // Klíče Module<Name> spustí actionShopDataDuplication modulů (menu, slider…), jako to dělá admin.
+                $import = array_fill_keys(array_keys(\Shop::getAssoTables()), true);
+                foreach (\Hook::getHookModuleExecList('actionShopDataDuplication') ?: [] as $m) {
+                    $import['Module' . ucfirst($m['module'])] = true;
+                }
+                $shop->copyShopData($defaultId, $import);
+                $shop->associateSuperAdmins();
+            } catch (\Throwable $e) {
+                if (!$shop->delete()) {
+                    throw new \RuntimeException("kopie dat do '$name' selhala a obchod nejde smazat — smaž ho ručně v adminu", 0, $e);
+                }
+                throw $e;
+            }
+            echo "    + obchod '$name' (#$shopId)\n";
+        }
+
+        // URL i na existujícím obchodě — pokud první běh spadl po založení obchodu, tady se dorovná.
+        $hasUrl = (bool) \Db::getInstance()->getValue(
+            'SELECT 1 FROM `' . _DB_PREFIX_ . 'shop_url` WHERE id_shop = ' . $shopId . ' AND main = 1'
+        );
+        if (!$hasUrl) {
+            $url               = new \ShopUrl();
+            $url->id_shop      = $shopId;
+            $url->domain       = $defaultUrl->domain;
+            $url->domain_ssl   = $defaultUrl->domain_ssl;
+            $url->physical_uri = $defaultUrl->physical_uri;
+            $url->virtual_uri  = trim((string) $cfg['virtual_uri'], '/') . '/';
+            $url->main         = 1;
+            $url->active       = 1;
+            if (!$url->add()) {
+                throw new \RuntimeException("URL obchodu '$name' se nepodařilo založit");
+            }
+            echo "      URL: /{$url->virtual_uri}\n";
+        }
+        // Při každém běhu — kdyby zápis při založení URL selhal, virtuální cesta by vracela 404.
+        if (!\Tools::generateHtaccess()) {
+            throw new \RuntimeException('.htaccess se nepodařilo přegenerovat');
+        }
+
+        // Modul Packeta v obchodě i po přeinstalaci (CLI install ho zapne jen ve výchozím obchodě).
+        $moduleId = (int) $ctx->module->id;
+        \Db::getInstance()->execute(
+            'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'module_shop` (`id_module`, `id_shop`, `enable_device`) '
+            . 'SELECT `id_module`, ' . $shopId . ', `enable_device` FROM `' . _DB_PREFIX_ . 'module_shop` '
+            . 'WHERE `id_shop` = ' . $defaultId . ' AND `id_module` = ' . $moduleId
+        );
+        \Db::getInstance()->execute(
+            'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'hook_module` (`id_module`, `id_shop`, `id_hook`, `position`) '
+            . 'SELECT `id_module`, ' . $shopId . ', `id_hook`, `position` FROM `' . _DB_PREFIX_ . 'hook_module` '
+            . 'WHERE `id_shop` = ' . $defaultId . ' AND `id_module` = ' . $moduleId
+        );
+
+        // copyShopData module_carrier nekopíruje — bez toho by existující dopravci v obchodě neměli platby.
+        \Db::getInstance()->execute(
+            'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'module_carrier` (`id_module`, `id_shop`, `id_reference`) '
+            . 'SELECT `id_module`, ' . $shopId . ', `id_reference` FROM `' . _DB_PREFIX_ . 'module_carrier` '
+            . 'WHERE `id_shop` = ' . $defaultId
+        );
+
+        $groupId = (int) (new \Shop($shopId))->id_shop_group;
+        \Configuration::updateValue('PS_SHOP_NAME', $name, false, $groupId, $shopId);
+        if (!empty($cfg['country'])) {
+            $countryId = (int) \Country::getByIso($cfg['country']);
+            \Configuration::updateValue('PS_COUNTRY_DEFAULT', $countryId, false, $groupId, $shopId);
+            echo "      výchozí země: {$cfg['country']}\n";
+        }
+        if (!empty($cfg['currency'])) {
+            $rate = (float) ($cfg['conversion_rate'] ?? 1);
+            if ($rate <= 0) {
+                throw new \RuntimeException("obchod '$name': conversion_rate musí být > 0");
+            }
+            $currencyId = ensure_currency((string) $cfg['currency'], $rate, $shopId);
+            \Configuration::updateValue('PS_CURRENCY_DEFAULT', $currencyId, false, $groupId, $shopId);
+            // Kurzy v currency_shop jsou vůči výchozí měně toho obchodu (ceny produktů v něm jsou v ní).
+            $baseId = (int) \Configuration::get('PS_CURRENCY_DEFAULT', null, null, $defaultId);
+            \Db::getInstance()->execute('UPDATE `' . _DB_PREFIX_ . 'currency_shop` SET `conversion_rate` = 1 '
+                . 'WHERE `id_currency` = ' . $currencyId . ' AND `id_shop` = ' . $shopId);
+            if ($baseId !== $currencyId) {
+                \Db::getInstance()->execute('UPDATE `' . _DB_PREFIX_ . 'currency_shop` SET `conversion_rate` = ' . (1 / $rate) . ' '
+                    . 'WHERE `id_currency` = ' . $baseId . ' AND `id_shop` = ' . $shopId);
+            }
+            // Platby povolují měny per obchod; bez toho by se v obchodě s novou měnou nenabídla žádná.
+            foreach (payment_modules_in_shop($shopId) as $pm) {
+                \Db::getInstance()->execute(
+                    'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'module_currency` (`id_module`, `id_shop`, `id_currency`) '
+                    . 'VALUES (' . (int) $pm['id_module'] . ', ' . $shopId . ', ' . $currencyId . ')'
+                );
+            }
+            echo "      výchozí měna: {$cfg['currency']} (povolena platebním modulům)\n";
+        }
+    }
+}
+
+/** PaymentModule::getInstalledPaymentModules() filtruje dle Context shopu, ne dle Shop::setContext(). */
+function payment_modules_in_shop(int $shopId): array
+{
+    $context  = \Context::getContext();
+    $original = $context->shop;
+    $context->shop = new \Shop($shopId);
+    try {
+        return \PaymentModule::getInstalledPaymentModules();
+    } finally {
+        $context->shop = $original;
+    }
+}
+
+/** Oficiální měnu (CLDR) zakládá jen Symfony command bus — v CLI je potřeba nabootovat kernel. */
+function ensure_currency(string $iso, float $conversionRate, int $shopId): int
+{
+    $id = (int) \Currency::getIdByIsoCode($iso, 0, true);
+    if ($id) {
+        // currency_shop.conversion_rate je NOT NULL — ObjectModel::associateTo ho nevyplní.
+        \Db::getInstance()->execute(
+            'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'currency_shop` (`id_currency`, `id_shop`, `conversion_rate`) '
+            . 'VALUES (' . $id . ', ' . $shopId . ', ' . (float) $conversionRate . ')'
+        );
+
+        return $id;
+    }
+    global $kernel;
+    $kernelClass = class_exists('AdminKernel') ? 'AdminKernel' : 'AppKernel';
+    $kernel      = new $kernelClass('prod', false);
+    $kernel->boot();
+    $command = new \PrestaShop\PrestaShop\Core\Domain\Currency\Command\AddCurrencyCommand($iso, $conversionRate, true);
+    $command->setShopIds([$shopId]);
+    $currencyId = \PrestaShop\PrestaShop\Adapter\SymfonyContainer::getInstance()
+        ->get('prestashop.core.command_bus')
+        ->handle($command);
+
+    return $currencyId->getValue();
+}
 
 /**
  * F2-2 — esenciální nastavení modulu: API heslo + eshop id (z ENV secrets) + COD platby.
@@ -203,6 +401,8 @@ function step_locations(object $ctx): void
             }
         }
     }
+    // Zone::getZones drží výsledek v Cache — bez vyčištění by dopravci dostali právě smazané zóny.
+    \Cache::clean('Zone::getZones_*');
     echo "    zón smazáno (mimo profil): $deletedZones\n";
 }
 
@@ -327,13 +527,14 @@ function create_ps_carrier(string $name, array $zoneIds, int $idLang): int
     // → objednávka nejde dokončit). PS core pro tento směr nemá vhodnou veřejnou metodu
     // (addCheckboxCarrierRestrictionsForModule je modul→všichni dopravci + duplikuje), proto
     // cílený INSERT IGNORE do ps_module_carrier — stejná operace jako v PaymentModule (PS core).
-    $ref    = (int) ($c->id_reference ?: $c->id);
-    $shopId = (int) (\Context::getContext()->shop->id ?? 1);
-    foreach (\PaymentModule::getInstalledPaymentModules() as $pm) {
-        \Db::getInstance()->execute(
-            'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'module_carrier` (`id_module`, `id_shop`, `id_reference`) '
-            . 'VALUES (' . (int) $pm['id_module'] . ', ' . $shopId . ', ' . $ref . ')'
-        );
+    $ref = (int) ($c->id_reference ?: $c->id);
+    foreach (\Shop::getShops(false, null, true) as $shopId) {
+        foreach (payment_modules_in_shop((int) $shopId) as $pm) {
+            \Db::getInstance()->execute(
+                'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'module_carrier` (`id_module`, `id_shop`, `id_reference`) '
+                . 'VALUES (' . (int) $pm['id_module'] . ', ' . (int) $shopId . ', ' . $ref . ')'
+            );
+        }
     }
 
     $rw             = new \RangeWeight();
@@ -446,7 +647,21 @@ function step_products(object $ctx): void
         }
         $p->add();
         $p->addToCategories([$homeCat]);
-        \StockAvailable::setQuantity((int) $p->id, 0, 100);
+        // Bez id_shop zapíše sklad jen obchodu z Contextu, i v CONTEXT_ALL.
+        foreach (\Shop::getShops(false, null, true) as $shopId) {
+            \StockAvailable::setQuantity((int) $p->id, 0, 100, (int) $shopId);
+        }
+        // Obchod s jinou výchozí měnou má cenu v ní — přepočet kurzem z profilu (shops[].conversion_rate).
+        $baseCurrency = (int) \Configuration::get('PS_CURRENCY_DEFAULT', null, null, (int) \Configuration::get('PS_SHOP_DEFAULT'));
+        foreach ($ctx->profile['shops'] ?? [] as $shopCfg) {
+            $shopId = (int) \Shop::getIdByName((string) $shopCfg['name']);
+            $differs = $shopId && (int) \Configuration::get('PS_CURRENCY_DEFAULT', null, null, $shopId) !== $baseCurrency;
+            if ($differs && !empty($shopCfg['conversion_rate'])) {
+                \Db::getInstance()->execute('UPDATE `' . _DB_PREFIX_ . 'product_shop` SET `price` = '
+                    . round((float) $prod['price'] * (float) $shopCfg['conversion_rate'], 6)
+                    . ' WHERE `id_product` = ' . (int) $p->id . ' AND `id_shop` = ' . $shopId);
+            }
+        }
 
         if (!empty($prod['adult'])) {
             $attrRepo->insert(['id_product' => (int) $p->id, 'is_adult' => 1]);
