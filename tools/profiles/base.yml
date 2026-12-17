@@ -20,9 +20,11 @@ locations:
   zones:
     - "Česká republika"
     - "Slovensko"
+    - "Maďarsko"
   countries:
     - { iso: CZ, zone: "Česká republika" }
     - { iso: SK, zone: "Slovensko" }
+    - { iso: "HU", zone: "Maďarsko" }
 
 # PS dopravci + mapování na Zásilkovna dopravce (F2-4 část 2). ADITIVNÍ + idempotentní
 # dle packeta_id (nemaže nedeklarované — přidáváš postupně). Minimální: name + packeta_id;
